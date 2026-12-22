@@ -110,6 +110,7 @@ test("a goal: the word, the scorer, the replay, the result; then Endless deals a
   expect(await nextTurn(page)).toBe("over");
   await expect(replay).toHaveCount(0);
   await expect(dock(page).getByText(t("pause.end.goal"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("timer"), "the clock stops where the goal went in").not.toHaveText("0:00");
 
   await resultsKey(page).click();
   await expect(page).toHaveURL(/\/results\?mode=endless$/, { timeout: COLD_MS });
