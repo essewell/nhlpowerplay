@@ -24,12 +24,15 @@ import { useRun } from "../../lib/run/use-run.ts";
 import { sound } from "../../lib/sound/index.ts";
 import { makeView, type Viewport } from "../../lib/stage/camera.ts";
 import { choreograph, stationFor, stillScene, type ChoreoOpts } from "../../lib/stage/choreo.ts";
-import { layoutOf } from "../../lib/stage/layout.ts";
+import { GOALIE_X, layoutOf } from "../../lib/stage/layout.ts";
+import type { Ctx } from "../../lib/stage/paint.ts";
 import type { StagePlayer } from "../../lib/stage/player.ts";
+import { EMPTY_SCENE, paintScene } from "../../lib/stage/scene.ts";
 import { cameraFor, type Station } from "../../lib/stage/stations.ts";
 import { Button } from "../ui/Button.tsx";
 import { cx, FOCUS_RING } from "../ui/cx.ts";
 import { GradeMark } from "../ui/GradeMark.tsx";
+import { RinkCanvas } from "../ui/RinkCanvas.tsx";
 import { Dock } from "./Dock.tsx";
 import { choiceAt, IceTags } from "./IceTags.tsx";
 import { Stage } from "./Stage.tsx";
@@ -94,12 +97,17 @@ export function PlayScreen({ mode }: { mode: Mode }) {
   return <Bench key={`${snap.scenario.id}:${snap.input.seed}`} mode={mode} snapshot={snap} controls={controls} />;
 }
 
+/** The goalie, alone, waiting for a power play. */
+const paintWaiting = (ctx: Ctx, at: Viewport): void => {
+  paintScene(ctx, cameraFor({ at: "bench" }, at), at, { ...EMPTY_SCENE, men: [], goalie: { x: GOALIE_X, y: 0, turn: 0, gloveRight: true }, puck: null });
+};
+
 /** Before there is a run to show: the empty table and one line. */
 function Shell({ children, busy }: { children: React.ReactNode; busy?: boolean }) {
   return (
     <main className={FRAME} aria-busy={busy}>
       <div className="min-h-14" />
-      <div className="bg-casing" />
+      <RinkCanvas paint={paintWaiting} label={fillCopy("bench.stage.aria")} className="h-full min-h-0" />
       <section className={DOCK}>{children}</section>
     </main>
   );
