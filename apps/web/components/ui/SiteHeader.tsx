@@ -21,7 +21,7 @@ export function SiteHeader() {
           <Link
             key={l.href}
             href={l.href}
-            className={cx("flex min-h-touch items-center whitespace-nowrap rounded-part px-1 font-semibold text-board no-underline hover:underline", FOCUS_RING, l.wide && "hidden sm:flex")}
+            className={cx("flex min-h-touch items-center rounded-part px-1 font-semibold text-board no-underline hover:underline", FOCUS_RING, l.wide && "hidden sm:flex")}
           >
             {t(l.key)}
           </Link>
