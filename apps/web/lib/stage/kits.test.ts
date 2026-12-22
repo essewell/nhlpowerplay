@@ -6,7 +6,7 @@ import { toScenarioView } from "../view.ts";
 import { contrast, mix } from "./colour.ts";
 import { kitsFor, PLAIN, type Dressing } from "./kits.ts";
 
-const DIR = new URL("../../public/data/scenarios/", import.meta.url);
+const DIR = new URL("../../../../data-pipeline/data/export/scenarios/", import.meta.url);
 const games = readdirSync(DIR).map((f) => {
   const sc = parseScenario(JSON.parse(readFileSync(new URL(f, DIR), "utf8")));
   assert.ok(sc.ok, f);
