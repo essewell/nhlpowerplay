@@ -178,6 +178,25 @@ export const PP_FORMATIONS = {
 } as const satisfies Record<string, { 4: Spots4; 5: Spots5; 6: Spots6 }>;
 
 /**
+ * Who does which job on the power play, from the only things the export knows: listed position, the
+ * playmaking / finishing ratings and how close to the net he shoots from. All ASSUMPTION — tune: a defenceman runs the point, the best passers work the
+ * flanks, centres and finishers take the bumper, a big body (the least-used passer) stands in front.
+ */
+export const ROLE_FIT = {
+  D: { point: 3, flank: 0.4, bumper: -1, net: -2 },
+  F: { point: 0, flank: 1, bumper: 0.9, net: 1 },
+  PLAYMAKING: { point: 1, flank: 1.6, bumper: 0.2, net: -1 }, // x ln(playmaking multiplier)
+  FINISHING: { point: 0, flank: 0.8, bumper: 0.8, net: 0.4 }, // x ln(finishing multiplier)
+  CENTRE_BUMPER: 0.15,
+  /**
+   * x ln(his chance quality per attempt / league), shrunk by attempts: men who live at the net take high-quality
+   * shots, flank shooters take long ones. This is what puts a big shooter in the circle and not in the crease.
+   */
+  CLOSE_SHOTS: { point: -0.8, flank: -1.5, bumper: 0.7, net: 1.5 },
+  CLOSE_SHOTS_PRIOR_ATTEMPTS: 15,
+} as const;
+
+/**
  * PK shapes as offsets (ft) from PK.ANCHOR, before the puck-side shift. ASSUMPTION — tune.
  * box: 4 PK (two high, two low); diamond: 4 PK alternative; triangle: 3 PK;
  * five: 5 PK (only vs a 6-skater PP) = box plus one defender on the anchor (the slot).
@@ -238,8 +257,8 @@ export const TEMPO = {
 
 /** Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. */
 export const QUALITY = {
-  SET: 0.5,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
-  LATE: 1.55,          // ASSUMPTION — tune: goalie fully late, one-timer
+  SET: 0.64,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
+  LATE: 2.0,           // ASSUMPTION — tune: goalie fully late, one-timer
   CROWD: 0.7,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
   CROWD_SIGMA_FT: 10,  // ASSUMPTION — tune: how close a defender must be to bother him
   CROWD_NET: 0.3,      // ASSUMPTION — tune: the net-front man always has about one defender on him

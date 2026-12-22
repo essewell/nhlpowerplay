@@ -39,7 +39,15 @@ function pauses(input: RunInput): [string, RunState][] {
   return [...out];
 }
 
+/** The same men with jobs that disagree with their input order, as a real export has. */
+function withJobs(input: RunInput): RunInput {
+  const jobs = [{ point: 0, flank: 2, bumper: 0, net: 0 }, { point: 0, flank: 0, bumper: 0, net: 2 }, { point: 0, flank: 0, bumper: 2, net: 0 },
+    { point: 2, flank: 0, bumper: 0, net: 0 }, { point: 0, flank: 2, bumper: 0, net: 0 }];
+  return { ...input, pp: { skaters: input.pp.skaters.map((s, i) => ({ ...s, fit: jobs[i % jobs.length] ?? { point: 0, flank: 0, bumper: 0, net: 0 } })) } };
+}
+
 for (const [name, input] of Object.entries({
+  fiveOnFourJobs: withJobs(fiveOnFour({ kill: "box", formation: "one_three_one" })),
   fiveOnFourBox: fiveOnFour({ kill: "box" }), fiveOnFourPress: fiveOnFour({ kill: "press" }), fiveOnFourDiamond: fiveOnFour({ kill: "diamond" }),
   staggeredFiveOnThree: staggeredFiveOnThree(), regOtFourOnThree: regOtFourOnThree(), sixOnFourGoaliePulled: sixOnFourGoaliePulled(),
   doubleMinor: doubleMinor(),

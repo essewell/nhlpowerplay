@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KILL, NET, OZ_BOUNDS, OZ_SPOTS, PK, PK_TEMPLATES, PP_FORMATIONS } from "./constants.ts";
 import type { SpotName } from "./constants.ts";
-import { moveCarrierTo, nearestPp, pkPositions, placePp, spotPos } from "./formation.ts";
+import { fitOf, moveCarrierTo, nearestPp, pkPositions, placePp, placePpPinned, roleOf, spotPos } from "./formation.ts";
+import { fiveOnFour } from "./sim-fixtures.ts";
 import { dist } from "./likelihood.ts";
 import type { Vec2 } from "./likelihood.ts";
 import type { Result } from "./result.ts";
@@ -296,6 +297,24 @@ test("pkPositions: kill styles change the shape, the gap and the slide; an unkno
   assert.deepEqual(unwrap(pkPositions(puck, 4)), unwrap(pkPositions(puck, 4, "box")), "box is the default");
   assert.equal(unwrap(pkPositions(puck, 3, "diamond")).length, 3);
   assert.equal(pkPositions(puck, 4, "trap" as "box").ok, false);
+});
+
+test("fit: spots go to the men who suit them, pins and the no-fit order are untouched", () => {
+  const spotOf = (r: { id: number; spot: string }[], id: number): string | undefined => r.find((x) => x.id === id)?.spot;
+  const want: Record<number, string> = { 1: "net", 2: "bumper", 3: "flank", 4: "flank", 5: "point" };
+  const fit = (id: number, spot: Parameters<typeof roleOf>[0]): number => (want[id] === roleOf(spot) ? 1 : 0);
+  const a = unwrap(placePp([1, 2, 3, 4, 5], "umbrella", 1, "left", fit));
+  assert.equal(spotOf(a, 5), "point_middle");
+  assert.equal(spotOf(a, 1), "net_front");
+  assert.equal(spotOf(a, 2), "bumper_slot");
+  assert.equal(spotOf(a, 3), "half_wall_left", "ties keep the input order");
+  const pinned = unwrap(placePpPinned([1, 2, 3, 4, 5], "umbrella", "left", [{ id: 5, spot: "half_wall_left" }], fit));
+  assert.equal(spotOf(pinned, 5), "half_wall_left");
+  assert.equal(spotOf(pinned, 1), "net_front");
+  assert.equal(new Set(pinned.map((x) => x.spot)).size, 5);
+  assert.equal(spotOf(unwrap(placePp([1, 2, 3, 4, 5], "umbrella", 3)), 3), "point_middle", "no fit: the carrier leads");
+  assert.equal(placePp([1, 1, 3, 4, 5], "umbrella", 1, "left", fit).ok, false);
+  assert.equal(fitOf(fiveOnFour()), undefined);
 });
 
 // ---------------------------------------------------------------- determinism

@@ -31,7 +31,7 @@ import {
   BREAKOUT, CLEAR_REENTRY_MIN_S, FACEOFF, FACEOFF_DOTS, GRADE_MAX_LOSS_PTS, KILL, NET, OZ_SPOTS, PK, POINTS_PER_GOAL, PP_FORMATIONS,
   RECOVERY, REGULATION_PERIODS, SET_PLAYS, TIME, type KillStyle, type SetPlayId, type SpotName,
 } from "./constants.ts";
-import { moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos, type FormationSide, type PpSpot } from "./formation.ts";
+import { fitOf, moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos, type FormationSide, type PpSpot } from "./formation.ts";
 import type { Corner, Skater, Vec2 } from "./likelihood.ts";
 import { err, ok, type Result } from "./result.ts";
 import type {
@@ -242,6 +242,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
   // ---- arrangements
   for (const r of roots.arrs) addArr(ctxOf(r.formation, r.side), r.spots);
   for (const f of roots.formations) for (const side of SIDES) ctxOf(f, side);
+  const fit = fitOf(input);
   const lineups: Arr[][] = [], landings: Tables["landings"] = new Map(), entryP = new Map<string, number>();
   const allEntries = (["carry", "drop", "dump"] as const).flatMap((method) => LANES.map((lane) => ({ method, lane })));
   const qb = input.pp.skaters[0];
@@ -250,7 +251,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
   for (let k = 0; k < ctxs.length; k++) {
     const { formation, side } = at(ctxs, k);
     const byCount = new Map(ppCounts.map((c) => [c,
-      addArr(k, un(placePp(input.pp.skaters.slice(0, c).map((s) => s.id), formation, qb.id, side)))]));
+      addArr(k, un(placePp(input.pp.skaters.slice(0, c).map((s) => s.id), formation, qb.id, side, fit)))]));
     lineups.push(segs.map((s) => byCount.get(s.pp) ?? un(err("no lineup"))));
     for (const { method, lane } of side === roots.entrySide ? allEntries : CONT_ENTRIES) {
       entryP.set(`${k}/${method}/${lane}`, entryOdds({ ...qb }, method, lane, side).p);
@@ -261,7 +262,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
         const pins: PpSpot[] = [{ id: qb.id, spot: land.carrier }];
         const trailer = ids[1];
         if (land.trailer !== null && trailer !== undefined) pins.push({ id: trailer, spot: land.trailer });
-        const arr = addArr(k2, un(placePpPinned(ids, formation, to.side, pins)), roots.landFrom);
+        const arr = addArr(k2, un(placePpPinned(ids, formation, to.side, pins, fit)), roots.landFrom);
         const holder = land.trailer !== null && trailer !== undefined ? trailer : qb.id;
         landings.set(`${k}/${c}/${method}/${lane}`, { arr, holder: indexOf(arr.spots, holder) });
       }
@@ -656,7 +657,7 @@ function afterDraw(view: RunState, input: RunInput, plan: Extract<Plan, { kind: 
   const w = un(faceoffWinner(view.ppSpots, plan.target, plan.dot)), spot = view.ppSpots.find((x) => x.id === w)?.spot;
   if (spot === undefined) throw new GraderError("draw winner has no spot");
   const ids = input.pp.skaters.map((s) => s.id).filter((id) => view.ppSpots.some((x) => x.id === id));
-  return un(placePpPinned(ids, plan.formation, dotSide(plan.dot, view.formationSide), [{ id: w, spot }]));
+  return un(placePpPinned(ids, plan.formation, dotSide(plan.dot, view.formationSide), [{ id: w, spot }], fitOf(input)));
 }
 
 /** Value of one priced option at `view`, `t` seconds after the tables start. O(S). */

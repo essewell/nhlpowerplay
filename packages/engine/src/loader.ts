@@ -7,7 +7,7 @@
  * Data truth: no numbers are typed here. Defaults are either the rating scale's definition of
  * league average (multiplier 1), a constants.ts tunable, or computed from base_rates.
  */
-import { FACEOFF, PENALTY_S } from "./constants.ts";
+import { FACEOFF, PENALTY_S, ROLE_FIT } from "./constants.ts";
 import { absS, maxPpStrength, strengthOf } from "./clock.ts";
 import { placePp, spotPos } from "./formation.ts";
 import type { BaseRateRow, Goalie } from "./likelihood.ts";
@@ -18,7 +18,7 @@ import {
 } from "./schema.ts";
 import { initRun } from "./sim.ts";
 import type {
-  Clock, GameType, Penalty, PenaltyKind, PkSkater, PpFormationName, PpSkater, RunInput,
+  Clock, GameType, Penalty, PenaltyKind, PkSkater, PpFormationName, PpRole, PpSkater, RunInput,
 } from "./sim-types.ts";
 
 /** Rating multipliers are scaled so 1 is league average (pipeline ratings.py); used when a rating is missing. */
@@ -131,6 +131,20 @@ function pick<T extends Keyed>(idx: RatingIndex<T>, playerId: number, season: st
 const lowSample = (r: { low_sample: 0 | 1 }): boolean => r.low_sample === 1;
 const neverLow = (): boolean => false;
 
+/** How well a skater suits each power-play job (ROLE_FIT). O(1). */
+export function roleFit(pos: string, playmakingMult: number, finishingMult: number, closeness = 0): Record<PpRole, number> {
+  const base = pos === "D" ? ROLE_FIT.D : ROLE_FIT.F, pm = Math.log(playmakingMult), fin = Math.log(finishingMult);
+  const of = (r: PpRole): number => base[r] + ROLE_FIT.PLAYMAKING[r] * pm + ROLE_FIT.FINISHING[r] * fin
+    + ROLE_FIT.CLOSE_SHOTS[r] * closeness;
+  return { point: of("point"), flank: of("flank"), bumper: of("bumper") + (pos === "C" ? ROLE_FIT.CENTRE_BUMPER : 0), net: of("net") };
+}
+
+/** ln(xG per attempt / league), shrunk toward 0 for small samples; 0 when unrated. O(1). */
+function closeness(all: ShooterRatingRow | undefined, league: number): number {
+  if (all === undefined || all.attempts === 0 || all.xg <= 0 || league <= 0) return 0;
+  return Math.log(all.xg / all.attempts / league) * (all.attempts / (all.attempts + ROLE_FIT.CLOSE_SHOTS_PRIOR_ATTEMPTS));
+}
+
 /** Sweater number, then id: a stable, data-derived order. O(n log n). */
 const byNumber = (a: ScenarioSkater, b: ScenarioSkater): number => a.number - b.number || a.id - b.id;
 const fullName = (p: { first: string; last: string }): string => `${p.first} ${p.last}`;
@@ -236,9 +250,19 @@ export function loadScenario(sc: Scenario, ratings: RatingTables | RatingIndexes
   if (listed.length < need.value) {
     return err(`scenario ${sc.id}: the penalty timeline reaches ${need.value} PP skaters but only ${listed.length} are listed (on ice ${onIce.length} + bench ${bench?.length ?? 0})`);
   }
-  const roster = listed.slice(0, Math.max(need.value, onIce.length));
+  // The first man on the ice carries the puck up ice: the best passer of the five (league average when unrated).
+  const passing = (p: ScenarioSkater): number => R.playmaker.get(keyOf(p.id, season.value))?.playmaking_mult
+    ?? R.playmaker.get(keyOf(p.id, SCOPE_ALL))?.playmaking_mult ?? LEAGUE_AVERAGE_MULT;
+  const byPassing = (a: ScenarioSkater, b: ScenarioSkater): number => passing(b) - passing(a) || byNumber(a, b);
+  const roster = [...listed.slice(0, onIce.length).sort(byPassing), ...listed.slice(onIce.length).sort(byPassing)]
+    .slice(0, Math.max(need.value, onIce.length));
   const pos = rosterPositions(roster.map((p) => p.id), onIce.length, opts.formation);
   if (!pos.ok) return err(`scenario ${sc.id}: ${pos.error}`);
+
+  // League chance quality per attempt over every rated shooter. O(N) once per load.
+  let xg = 0, attempts = 0;
+  for (const r of R.shooter.values()) if (r.scope === SCOPE_ALL) { xg += r.xg; attempts += r.attempts; }
+  const leagueQuality = attempts > 0 ? xg / attempts : 0;
 
   const ppSkaters: PpSkater[] = [];
   for (const p of roster) {
@@ -248,16 +272,18 @@ export function loadScenario(sc: Scenario, ratings: RatingTables | RatingIndexes
     const play = pick(R.playmaker, p.id, season.value, "playmaker", neverLow, flags);
     const fo = pick(R.faceoff, p.id, season.value, "faceoff", neverLow, flags);
     flags.push({ playerId: p.id, field: "shoots_left", reason: "unknown_shoot_hand" });
+    const playmakingMult = play?.playmaking_mult ?? LEAGUE_AVERAGE_MULT, finishingMult = shot?.finishing_mult ?? LEAGUE_AVERAGE_MULT;
     ppSkaters.push({
       id: p.id,
       name: fullName(p),
       pos: at,
-      playmakingMult: play?.playmaking_mult ?? LEAGUE_AVERAGE_MULT,
-      finishingMult: shot?.finishing_mult ?? LEAGUE_AVERAGE_MULT,
+      playmakingMult,
+      finishingMult,
       puckControlMult: LEAGUE_AVERAGE_MULT, // ASSUMPTION: no carry metric in the export yet
       accuracy: shot?.accuracy ?? accuracyDefault.value,
       shootsLeft: true,
       faceoffWinRate: fo?.win_rate ?? FACEOFF.PRIOR_RATE,
+      fit: roleFit(p.pos, playmakingMult, finishingMult, closeness(R.shooter.get(keyOf(p.id, SCOPE_ALL)), leagueQuality)),
     });
   }
   const pkSkaters: PkSkater[] = [...sc.pk.skaters].sort(byNumber).map((p) => {

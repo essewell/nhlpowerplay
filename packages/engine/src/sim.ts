@@ -40,7 +40,7 @@ import {
   type KillStyle, type SetPlayId, type ShotOption, type SpotName,
 } from "./constants.ts";
 import {
-  formationSpots, isSkaterCount, moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos,
+  fitOf, formationSpots, isSkaterCount, moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos,
   type FormationSide, type PpSpot,
 } from "./formation.ts";
 import {
@@ -476,7 +476,7 @@ function lineUp(m: Sim): Result<void> {
   const ids = rosterIds(m);
   const first = ids[0];
   if (first === undefined) return err("no PP skaters on ice");
-  const placed = placePp(ids, m.s.formation, first, m.s.formationSide);
+  const placed = placePp(ids, m.s.formation, first, m.s.formationSide, fitOf(m.input));
   if (!placed.ok) return placed;
   m.s.ppSpots = placed.value;
   return ok(undefined);
@@ -986,7 +986,7 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
           // A new setup on a won draw: the winner keeps his spot, the rest fall into the new formation.
           const at = spotOf(m, w.value);
           if (!at.ok) return at;
-          const placed = placePpPinned(rosterIds(m), m.s.formation, m.s.formationSide, [{ id: w.value, spot: at.value }]);
+          const placed = placePpPinned(rosterIds(m), m.s.formation, m.s.formationSide, [{ id: w.value, spot: at.value }], fitOf(m.input));
           if (!placed.ok) return placed;
           m.s.ppSpots = placed.value;
           log(m, "setup", { detail: { trigger: "faceoff", formation: m.s.formation, side: m.s.formationSide, dot: plan.dot } });
@@ -1067,7 +1067,7 @@ function runAction(m: Sim, a: Action): Result<Action | null> {
         if (land.trailer !== null && trailerId === undefined) return err("drop entry needs a trailing teammate");
         const pins: PpSpot[] = [{ id: a.carrierId, spot: land.carrier }];
         if (land.trailer !== null && trailerId !== undefined) pins.push({ id: trailerId, spot: land.trailer });
-        const placed = placePpPinned(ids, m.s.formation, m.s.formationSide, pins);
+        const placed = placePpPinned(ids, m.s.formation, m.s.formationSide, pins, fitOf(m.input));
         if (!placed.ok) return placed;
         m.s.ppSpots = placed.value;
         const holder = trailerId ?? a.carrierId;
@@ -1098,7 +1098,7 @@ export function initRun(input: RunInput): Result<RunState> {
   const ids = input.pp.skaters.slice(0, now.value.ppOnIce).map((s) => s.id);
   const first = ids[0];
   if (first === undefined) return err("no PP skaters");
-  const placed = placePp(ids, input.settings.formation, first, "left");
+  const placed = placePp(ids, input.settings.formation, first, "left", fitOf(input));
   if (!placed.ok) return placed;
   const m: Sim = {
     input, gt: gt.value, kill: killStyleOf(input), abs: now.value.now, ci: null,

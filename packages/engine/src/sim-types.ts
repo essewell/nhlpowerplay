@@ -68,7 +68,14 @@ export type PpFormationName = "umbrella" | "one_three_one" | "overload" | "sprea
 export interface PpSkater extends Skater {
   /** Shrunk faceoff win rate from ratings (pipeline FACEOFF_PRIOR_RATE when unknown). */
   faceoffWinRate: number;
+  /**
+   * How well he suits each job on a power play (higher = better), so the point man plays the point and the net-front
+   * man stands in front. Absent on every skater = spots are filled in input order (tests, older inputs).
+   */
+  fit?: Record<PpRole, number>;
 }
+/** Jobs on a power play; formation.ts maps every spot to one. */
+export type PpRole = "point" | "flank" | "bumper" | "net";
 export interface PkSkater { id: number; name: string; faceoffWinRate: number }
 
 export interface RunInput {

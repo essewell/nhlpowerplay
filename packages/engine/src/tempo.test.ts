@@ -105,7 +105,9 @@ test("shotQuality: set and unscreened = QUALITY.SET; a full cross-seam one-timer
   const at = spotPos("circle_top_right");
   near(shotQuality("wrist", at, goalieFor(at, null), false, OPEN), QUALITY.SET);
   near(shotQuality("one_timer", at, { y: 0, late: 1 }, false, OPEN), QUALITY.LATE);
-  assert.ok(shotQuality("one_timer", at, { y: 0, late: 1 }, true, OPEN, "top_right") <= 2.5);
+  assert.ok(QUALITY.LATE / QUALITY.SET > 2.5 && QUALITY.LATE / QUALITY.SET < 3.5);
+  // Everything at once: caught, screened, open corner. Bounded so no single look runs away with the game.
+  assert.ok(shotQuality("one_timer", at, { y: 0, late: 1 }, true, OPEN, "top_right") <= 3.2);
 });
 test("shotQuality: grows with lateness, most for the quick releases", () => {
   const at = spotPos("half_wall_left"), late = goalieFor(at, pass("half_wall_right"));

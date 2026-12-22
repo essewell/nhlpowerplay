@@ -19,7 +19,7 @@ const REG: GameType = 2;
 const PO: GameType = 3;
 
 /** SYNTHETIC P(goal | unblocked) per distance bucket 0..5 (invented, decreasing with distance). */
-const SYNTH_P_BY_BUCKET = [0.25, 0.18, 0.12, 0.08, 0.05, 0.03] as const;
+const SYNTH_P_BY_BUCKET = [0.195, 0.14, 0.095, 0.063, 0.039, 0.023] as const;
 const SYNTH_ATTEMPTS = 100;
 
 /** SYNTHETIC base-rate rows: every shot data key used by SHOT_OPTIONS x every distance bucket. O(K x B). */
