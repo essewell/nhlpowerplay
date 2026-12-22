@@ -35,6 +35,23 @@ jobs:
       - run: python -m compileall -q pipeline
       - run: python -m unittest discover -s pipeline/tests -t .
 
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -q -f supabase/tests/leaderboard.sql # migration, who may do what, ranking
+
   web:
     runs-on: ubuntu-latest
     steps:
