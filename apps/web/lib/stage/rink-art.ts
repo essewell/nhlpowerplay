@@ -194,12 +194,10 @@ const CROWD_HALF = 34;
  * spectator's hop in feet (0 when calm); `house` 0..1 brings the house lights up (a goal).
  */
 export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, house = 0): void {
-  let i = 0;
   for (let row = CROWD_ROWS - 1; row >= 0; row--) {
     const x = RINK.endX + 4 + row * 3.6, z = RINK.boardH - 1 + row * 3.1;
     const step = 4.4;
     for (let k = -CROWD_HALF; k <= CROWD_HALF; k++) {
-      i++;
       const y = k * step + (row % 2) * (step / 2);
       const h = (row * 73 + (k + 40) * 31) % 97;
       const p = project(v, x, y, z + lift(row * 80 + k + CROWD_HALF));

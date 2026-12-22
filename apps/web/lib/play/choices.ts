@@ -9,7 +9,7 @@ import type { ShotOption, SpotName } from "@powerplay/engine/constants.ts";
 import { killStyleOf, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
 import type { RunSnapshot } from "../contracts.ts";
-import { spotName, t } from "../copy.ts";
+import { pctValue, spotName, t } from "../copy.ts";
 import { cornerAt } from "../stage/choreo.ts";
 import { layoutOf, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
@@ -32,6 +32,8 @@ export interface Choice {
   p: number;
   cut: boolean;
   at: Anchor;
+  /** Printed on the ice instead of the chance, where the chance is the same everywhere. */
+  tag?: string;
 }
 
 /** The parts of a call picked before the last tap. null = the best one on offer. */
@@ -114,7 +116,7 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
       choices: FACEOFF_TARGETS.flatMap((target): Choice[] => {
         const o = g.faceoff.find((x) => x.call.takerId === taker && x.call.target === target);
         if (o === undefined) return [];
-        return [{ key: target, call: { ...o.call, formation }, label: fillCopy(`bench.draw.${target}`), sub: null, spoken: t(`call.faceoff.${target}`), p: o.p, cut: o.cutByClock, at: at[target] }];
+        return [{ key: target, call: { ...o.call, formation }, label: fillCopy(`bench.draw.${target}`), sub: null, spoken: t(`call.faceoff.${target}`), p: o.p, cut: o.cutByClock, at: at[target], tag: fillCopy(`bench.draw.tag.${target}`) }];
       }),
       segments: [
         { label: fillCopy("bench.taker"), items: takers.map((x) => ({ id: String(x.takerId), label: playerLabel(snap, x.takerId).lastName, p: x.p, on: x.takerId === taker, patch: { taker: x.takerId } })) },
@@ -187,6 +189,10 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
     }
   }
 }
+
+const SMALL = 0.0995;
+/** "46%", and "4.2%" where whole numbers would make different shots look the same. O(1). */
+export const chance = (p: number): string => (p < SMALL ? `${(p * 100).toFixed(1)}%` : `${pctValue(p)}%`);
 
 /** Modes with nothing on offer are shown disabled. O(C). */
 export function modeCounts(snap: RunSnapshot): Record<Mode4, number> {

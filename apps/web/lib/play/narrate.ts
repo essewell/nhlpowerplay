@@ -270,7 +270,9 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
       }
       case "draw:pk_possession":
         // Outcomes 0 (clear) and 1 (shorthanded chance) are worded by their own events.
-        if (num(d["outcome"]) === 2) say("narrate.pk.regain", "good", { team: pk });
+        if (num(d["outcome"]) !== 2) break;
+        if (nameOf(num(d["byId"])) !== null) say("narrate.pk.regain", "good", { name: nameOf(num(d["byId"])) ?? "" });
+        else say("narrate.pk.regain.noName", "good", { team: pp });
         break;
       case "sh_chance":
         say("narrate.pk.chance", "bad", { team: pk });

@@ -6,8 +6,7 @@
  */
 import { useMemo } from "react";
 import type { Choice } from "../../lib/play/choices.ts";
-import { spreadTags, type Box } from "../../lib/play/choices.ts";
-import { pctValue } from "../../lib/copy.ts";
+import { chance, spreadTags, type Box } from "../../lib/play/choices.ts";
 import { project, type View } from "../../lib/stage/camera.ts";
 import { cx } from "../ui/cx.ts";
 
@@ -63,7 +62,7 @@ export function IceTags({ choices, view, hot, disabled, onPick, onHot }: {
             style={{ left: b.x - TAG.w / 2, top: b.y - TAG.h / 2, width: TAG.w, height: TAG.h }}
             className="pointer-events-auto absolute flex cursor-pointer touch-manipulation items-center justify-center"
           >
-            <span className={cx("ice-tag tnum", hot === c.key && "ice-tag-hot", c.cut && "ice-tag-cut")}>{pctValue(c.p)}%</span>
+            <span className={cx("ice-tag tnum", hot === c.key && "ice-tag-hot", c.cut && "ice-tag-cut")}>{c.tag ?? chance(c.p)}</span>
           </button>
         );
       })}

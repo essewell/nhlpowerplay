@@ -39,7 +39,7 @@ const GLIDE_MS = 380;
 const TENSE_S = 15;
 const MINOR_S = 120;
 
-const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,44fr)_minmax(0,46fr)] side:grid-cols-[minmax(0,1fr)_380px] side:grid-rows-[auto_minmax(0,1fr)]";
+const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_380px] side:grid-rows-[auto_minmax(0,1fr)]";
 const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
 
 /** What just happened, while it plays and until the next call. */
@@ -53,6 +53,9 @@ const restingStation = (s: RunSnapshot): Station => {
   const l = layoutOf(s.state);
   return stationFor(s.state, l.carrier === null ? l.puck : (l.men.get(l.carrier) ?? l.puck));
 };
+/** Same words without the details, so the details are what was wrong with it. */
+const samePlan = (a: Call, b: Call): boolean => (a.type === "faceoff" && b.type === "faceoff" && a.target === b.target)
+  || (a.type === "zone_entry" && b.type === "zone_entry" && a.method === b.method && a.lane === b.lane);
 const isWaiting = (s: RunSnapshot): boolean =>
   s.machineState === "decision" || s.machineState === "faceoffCall" || s.machineState === "zoneEntryCall" || s.machineState === "breakoutCall";
 const orZero = (r: ReturnType<typeof ppRemainingS>): number => (r.ok && r.value !== null ? r.value : 0);
@@ -197,7 +200,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     setHot(null);
     setOutcome({
       call: callWords(call, { ...plain, detail: false }), review, shown: false,
-      better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, plain), pts: ptsText(review.lossPts) }),
+      better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, { ...plain, detail: samePlan(better, call) }), pts: ptsText(review.lossPts) }),
       narration: from < 0 ? null : narrate(snapshot.state.log, from, ctx),
     });
     const s = sound();
@@ -230,6 +233,14 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     return () => { window.clearTimeout(timer); setGliding(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stationKey is `station` by value
   }, [stationKey, playing]);
+
+  // The man you pick for the draw is the man in the circle.
+  const taker = shown.state.phase.kind === "faceoff" && board !== null ? (board.choices[0]?.call.type === "faceoff" ? board.choices[0].call.takerId : undefined) : undefined;
+  useEffect(() => {
+    if (taker === undefined || playing) return;
+    const s = shownRef.current;
+    player.current?.hold(stillScene(s.state, numbersOf(s), 1, taker), restingStation(s), null, 1);
+  }, [taker, playing]);
 
   // ---- calling
 
@@ -408,7 +419,7 @@ function Report({ outcome: o, onSkip }: { outcome: Outcome; onSkip?: () => void 
       <p className="type-wide m-0 text-[24px] leading-tight">{o.call}</p>
       {o.review === null ? null : (
         <div className="flex flex-col gap-1">
-          <GradeMark grade={o.review.grade} size={26} className="text-[18px]" />
+          {onSkip === undefined ? <GradeMark grade={o.review.grade} size={26} className="text-[18px]" /> : null}
           {o.better === null ? null : <p className="m-0 leading-snug text-ice-shade">{o.better}</p>}
         </div>
       )}

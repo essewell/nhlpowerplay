@@ -204,7 +204,7 @@ export class StagePlayer {
     const w = this.clock / 1000;
     const beat = Math.sin(w * Math.PI * 2 * FEEL.DRIBBLE_HZ);
     return {
-      ...s,
+      ...s, ring: this.carrierId !== null,
       men: s.men.map((m, i) => ({ ...m, lean: (m.lean ?? 0) + Math.sin(w * 1.7 + i * 2.1) * FEEL.IDLE_LEAN, swing: m.id === this.carrierId ? beat * 0.16 : (m.swing ?? 0) })),
       puck: s.puck === null || this.carrierId === null ? s.puck : { ...s.puck, y: s.puck.y + beat * FEEL.DRIBBLE_FT },
     };

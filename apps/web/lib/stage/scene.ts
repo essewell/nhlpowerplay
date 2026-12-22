@@ -6,7 +6,7 @@
 import { depthOf, makeView, type Camera, type View, type Viewport } from "./camera.ts";
 import { drawGoalie, drawMan, drawShadow, type TinGoalie, type TinMan } from "./figure-art.ts";
 import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
-import type { Ctx } from "./paint.ts";
+import { PAINT, type Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
 
 export interface SceneMan extends TinMan { id: number }
@@ -29,6 +29,8 @@ export interface Scene {
   spot: { x: number; y: number };
   /** 0..1: aiming. Men who are not in front of the net fade out so the shooter can see it. */
   aim?: number;
+  /** Paint a yellow ring on the ice at `spot`: the man the call is for. */
+  ring?: boolean;
 }
 
 /** Camera stations. `bench` is where the game is played; the others are visited. */
@@ -57,6 +59,7 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   const { vp } = view;
   drawLamp(ctx, view, scene.lamp);
   if (scene.hush > 0.01) paintHush(ctx, view, scene);
+  if (scene.hush > 0.01 && scene.ring === true) paintRing(ctx, view, scene);
   drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z);
   drawNetFrame(ctx, view);
   const aim = scene.aim ?? 0;
@@ -79,6 +82,17 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
 }
 
 /** Lamp down over the table, one pool of light left on the man with the puck. Men are drawn after, at full colour. */
+function paintRing(ctx: Ctx, view: View, scene: Scene): void {
+  const c = projectSpot(view, scene.spot), q = projectSpot(view, { x: scene.spot.x + 4, y: scene.spot.y });
+  const rx = c.s * 4.1, ry = Math.max(3, Math.abs(c.y - q.y) * 1.02);
+  ctx.save();
+  ctx.globalAlpha = scene.hush * (1 - (scene.aim ?? 0));
+  ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(5, c.s * 1.1); ctx.strokeStyle = PAINT.ink; ctx.stroke();
+  ctx.lineWidth = Math.max(2.6, c.s * 0.62); ctx.strokeStyle = PAINT.kick; ctx.stroke();
+  ctx.restore();
+}
+
 function paintHush(ctx: Ctx, view: View, scene: Scene): void {
   const { vp } = view;
   const c = view.focal === 0 ? null : projectSpot(view, scene.spot);

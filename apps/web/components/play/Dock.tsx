@@ -2,7 +2,7 @@
 
 /** The bench under the glass: the same calls as the tags on the ice, as real keys, plus what has to be picked first. */
 import { useId } from "react";
-import { FRESH_SETUP, MODES4, type Board, type Choice, type Mode4, type Setup } from "../../lib/play/choices.ts";
+import { chance, FRESH_SETUP, MODES4, type Board, type Choice, type Mode4, type Setup } from "../../lib/play/choices.ts";
 import { fillCopy } from "../../lib/play/strings.ts";
 import { pctValue, t } from "../../lib/copy.ts";
 import { cx, FOCUS_RING } from "../ui/cx.ts";
@@ -34,7 +34,7 @@ function CallKey({ choice, n, hot, disabled, wide, onPick, onHot }: {
         {choice.cut ? <span className="block text-[13px] font-medium leading-tight">{fillCopy("bench.cut")}</span>
           : choice.sub === null ? null : <span className="block truncate text-[13px] font-medium leading-tight opacity-80">{choice.sub}</span>}
       </span>
-      <span className="type-wide tnum shrink-0 text-[20px]">{pct}%</span>
+      <span className="type-wide tnum shrink-0 text-[20px]">{chance(choice.p)}</span>
     </button>
   );
 }
@@ -57,7 +57,7 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
             className={cx("pick", FOCUS_RING, it.on && "pick-on")}
           >
             <span className="block w-full truncate">{it.label}</span>
-            {it.p === null ? null : <span className="tnum block text-[13px] font-medium leading-none">{pctValue(it.p)}%</span>}
+            {it.p === null ? null : <span className="tnum block text-[13px] font-medium leading-none">{chance(it.p)}</span>}
           </button>
         ))}
       </div>

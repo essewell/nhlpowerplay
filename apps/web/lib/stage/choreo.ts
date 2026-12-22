@@ -48,16 +48,21 @@ const WINDUP: Record<string, number> = { wrist: 240, snap: 170, slap: 480, one_t
 const SHOT_CUE: Record<string, CueId> = {
   wrist: "shotWrist", snap: "shotWrist", slap: "shotSlap", one_timer: "oneTimer", backhand: "shotWrist", tip: "tip", wrap_around: "shotWrist",
 };
-const TURN_MAX = 0.85;
+/** Turned further than this a flat man is too thin to read. */
+const TURN_MAX = 0.42;
+/** Closer than this he has the puck, or is on the man who does: he looks up ice, not down at his feet. */
+const AT_FEET_FT = 9;
 const DOWN_ICE: Vec2 = { x: -70, y: 0 };
 const BENCH_DOOR: Vec2 = { x: -26, y: 40 };
 const PARTY_SPINS = 2;
 
 const clampTurn = (a: number): number => Math.max(-TURN_MAX, Math.min(TURN_MAX, a));
-/** You face up-ice at 0, the kill faces you at 0; both turn to look at the puck. */
-const lookYou = (from: Vec2, at: Vec2): number => clampTurn(Math.atan2(at.y - from.y, Math.max(1, at.x - from.x)) * 0.6);
-const lookKill = (from: Vec2, at: Vec2): number => clampTurn(Math.atan2(from.y - at.y, Math.max(1, from.x - at.x)) * 0.6);
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+/** You face up-ice at 0, the kill faces you at 0; both turn to look at the puck. */
+const lookYou = (from: Vec2, at: Vec2): number =>
+  dist(from, at) < AT_FEET_FT ? clampTurn(-from.y / 120) : clampTurn(Math.atan2(at.y - from.y, Math.max(1, at.x - from.x)) * 0.35);
+const lookKill = (from: Vec2, at: Vec2): number =>
+  dist(from, at) < AT_FEET_FT ? 0 : clampTurn(Math.atan2(from.y - at.y, Math.max(1, from.x - at.x)) * 0.35);
 const num = (e: RunEvent, k: string): number | null => { const v = e.detail?.[k]; return typeof v === "number" ? v : null; };
 const str = (e: RunEvent, k: string): string | null => { const v = e.detail?.[k]; return typeof v === "string" ? v : null; };
 const at = (e: RunEvent): Vec2 | null => { const x = num(e, "x"), y = num(e, "y"); return x === null || y === null ? null : { x, y }; };
@@ -85,8 +90,8 @@ export function cornerAt(corner: string): { y: number; z: number } {
 }
 
 /** A still table for a state: the pause picture, and the first and last frame of every timeline. */
-export function stillScene(s: StageState, o: ChoreoOpts, hush = 0): Scene {
-  return new Director(layoutOf(s), o, hush).timeline(0, null).sample(0);
+export function stillScene(s: StageState, o: ChoreoOpts, hush = 0, taker?: number): Scene {
+  return new Director(layoutOf(s, taker), o, hush).timeline(0, null).sample(0);
 }
 
 class Director {
@@ -229,7 +234,7 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
   const call = events[0];
   const kind = call === undefined ? "" : (str(call, "type") ?? "");
   const taker = call === undefined ? null : num(call, "takerId");
-  const start = layoutOf(prev);
+  const start = layoutOf(prev, taker ?? undefined);
   const goalTo = layoutOf(next);
   const d = new Director(start, o, 1);
   d.lights(0, 260, { hush: 0 });
@@ -370,7 +375,9 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
         const id = num(e, "shooterId");
         if (shot === null && id !== null) shoot(id, option, cornerAt(corner ?? ""));
         if (hit) {
+          // He steps into it well short of the net, so watch it from the bench.
           const p = at(e) ?? { x: 70, y: 0 };
+          d.cam(Math.max(0, t - 60), 160, { at: "bench" });
           const k = num(e, "pkIndex") ?? d.nearestKill(p, t);
           d.killer(k, Math.max(0, t - 160), t + 90, { x: p.x, y: p.y, lean: 0.35, z: 0 });
           const ms = Math.max(120, flight(p) * 0.8);
@@ -380,7 +387,6 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
           result = t;
           d.puckTo(t, t + 260, { x: p.x - 7, y: p.y + (p.y > 0 ? 7 : -7), z: 0 }, "out");
           t += 300;
-          backToBench(t + 60);
         }
         break;
       }

@@ -18,6 +18,8 @@ export const metadata: Metadata = {
   title: { default: t("meta.title.home"), template: rawCopy("meta.title.page").replace("{pageName}", "%s") },
   description: t("meta.description"),
   applicationName: t("app.name"),
+  // Which commit this page was built from: the quickest way to tell a stale deploy from a fresh one.
+  other: { build: (process.env.COMMIT_REF ?? "local").slice(0, 7) },
   openGraph: {
     type: "website",
     siteName: t("app.name"),

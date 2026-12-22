@@ -18,7 +18,7 @@ const MAX_PUCK_FT = 7;
 const MAX_CALLS = 40;
 const RUNS_PER_FIXTURE = 8;
 
-interface Beat { prev: RunState; next: RunState; from: number; label: string }
+interface Beat { taker: number | undefined; prev: RunState; next: RunState; from: number; label: string }
 
 function* beats(): Generator<Beat> {
   for (const [name, build] of Object.entries(ALL_FIXTURES)) {
@@ -35,7 +35,7 @@ function* beats(): Generator<Beat> {
         assert.ok(o);
         const r = applyCall(s, input, o.call, s.callCount);
         assert.ok(r.ok, r.ok ? "" : r.error);
-        yield { prev: s, next: r.value, from: s.log.length, label: `${name} seed ${seed} call ${n} ${JSON.stringify(o.call)}` };
+        yield { taker: o.call.type === "faceoff" ? o.call.takerId : undefined, prev: s, next: r.value, from: s.log.length, label: `${name} seed ${seed} call ${n} ${JSON.stringify(o.call)}` };
         s = r.value;
       }
     }
@@ -50,7 +50,7 @@ test("choreograph: continuous, starts and ends on the engine's own pauses, reaso
     longest = Math.max(longest, tl.duration);
     assert.ok(tl.duration > 200 && tl.duration < 9000, `${b.label}: ${tl.duration} ms`);
     assert.ok(tl.result <= tl.duration && tl.result >= 0, b.label);
-    const first = tl.sample(0), still = stillScene(b.prev, OPTS, 1);
+    const first = tl.sample(0), still = stillScene(b.prev, OPTS, 1, b.taker);
     for (const m of still.men) {
       const f = first.men.find((x) => x.id === m.id);
       assert.ok(f && Math.hypot(f.x - m.x, f.y - m.y) < 0.01, `${b.label}: man ${m.id} jumps at the start`);

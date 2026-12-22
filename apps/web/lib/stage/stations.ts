@@ -49,8 +49,8 @@ export function cameraFor(s: Station, vp: Viewport): Camera {
       return cameraFor({ at: "rush" }, vp);
     }
     case "rush":
-      return wide ? fit({ pos: { x: -92, y: 0, z: 78 }, look: { x: 18, y: 0, z: 0 }, fov: 30 }, vp, 4, 47)
-        : fit({ pos: { x: -84, y: 0, z: 100 }, look: { x: 20, y: 0, z: 0 }, fov: 30 }, vp, 4, 44);
+      return wide ? fit({ pos: { x: -92, y: 0, z: 78 }, look: { x: 24, y: 0, z: 0 }, fov: 30 }, vp, 4, 47)
+        : fit({ pos: { x: -84, y: 0, z: 100 }, look: { x: 25, y: 0, z: 0 }, fov: 30 }, vp, 4, 44);
     case "shooter": {
       const dx = GOAL.x - s.on.x, dy = -s.on.y;
       const angle = Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(dy, Math.max(4, dx))));
