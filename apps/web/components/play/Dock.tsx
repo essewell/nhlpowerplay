@@ -26,7 +26,7 @@ function CallKey({ choice, n, hot, disabled, wide, onPick, onHot }: {
       onBlur={() => onHot(null)}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") onHot(choice.key); }}
       onPointerLeave={() => onHot(null)}
-      className={cx("call-key", FOCUS_RING, hot && "call-key-hot", wide && "col-span-2")}
+      className={cx("call-key", FOCUS_RING, hot && "call-key-hot", wide && "col-span-2 side:col-span-1")}
     >
       <span className="hidden w-4 shrink-0 text-sm font-semibold opacity-60 lg:inline" aria-hidden="true">{n}</span>
       <span className="min-w-0 grow text-left leading-[1.1]">
@@ -81,7 +81,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-col gap-0.5">
-        <h2 className="type-wide m-0 truncate text-[20px] leading-tight lg:text-[24px]">{title}</h2>
+        <h2 className="type-wide m-0 text-[20px] leading-tight lg:text-[23px]">{title}</h2>
         <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>
       </div>
       {board.kind === "decision" ? (
@@ -94,7 +94,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
               data-mode={m}
               disabled={disabled || counts[m] === 0}
               onClick={() => onSetup({ ...FRESH_SETUP, mode: m })}
-              className={cx("pick pick-mode", FOCUS_RING, setup.mode === m && "pick-on")}
+              className={cx("pick pick-mode side:text-[15px]", FOCUS_RING, setup.mode === m && "pick-on")}
             >
               {t(MODE_COPY[m])}
             </button>
@@ -103,7 +103,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
       ) : null}
       {board.segments.map((s) => <Segments key={s.label} {...s} disabled={disabled} onPatch={onSetup} />)}
       {board.choices.length === 0 ? <p className="m-0">{fillCopy("bench.none")}</p> : (
-        <div className="grid grid-cols-2 gap-1.5 lg:gap-2">
+        <div className="grid grid-cols-2 gap-1.5 side:grid-cols-1 side:gap-2">
           {board.choices.map((c, i) => (
             <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} wide={wide && i === (board.kind === "decision" && setup.mode === "shoot" ? board.choices.length - 1 : 0)} onPick={onPick} onHot={onHot} />
           ))}
