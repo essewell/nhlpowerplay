@@ -76,15 +76,42 @@ export interface RunControls {
   continue(): void;          // after a PP goal celebration
 }
 
-/** Step 5 owns grading; Step 4 renders this shape and stubs it. */
+/** Everything needed to redraw a pause in the film room (engine positions, feet). */
+export interface PauseStill {
+  phase: Phase["kind"];
+  ppSpots: RunState["ppSpots"];
+  pkPos: RunState["pkPos"];
+  puck: { x: number; y: number };
+  carrierId: number | null;
+}
+
+export type GradeWord = "best" | "close" | "costly" | "miss";
+
+/** One graded call. Values are net goal chance for the rest of the power play, in points (1 pt = 1%). */
+export interface CallReview {
+  callIndex: number;
+  grade: GradeWord;
+  call: Call;
+  best: Call;
+  valuePts: number;
+  bestPts: number;
+  /** bestPts - valuePts, never negative. */
+  lossPts: number;
+  /** The likelihood the player saw on the option they took. */
+  p: number;
+  clock: RunState["clock"];
+  still: PauseStill;
+}
+
+/** The finished run's report. `reviews` are in call order. */
 export interface GradeReport {
   status: "loading" | "error" | "empty" | "ready";
-  grades: { callIndex: number; grade: "best" | "close" | "costly" | "miss" }[] | null;
+  reviews: CallReview[];
+  /** 0-100 against simulated benches facing the same pauses; null when nothing was gradeable. */
   percentile: number | null;
-  looksLike: string | null;
-  approx: boolean;
-  /** Grader constant for the "Best call or within N pts" legend line. Optional until Step 5 supplies it; the legend then drops the phrase. */
-  bestThresholdPts?: number;
+  yourLossPts: number;
+  typicalLossPts: number;
+  benches: number;
 }
 
 /** lib/copy.ts: `t(key, vars?)`; unknown key -> throws in dev, returns the key in prod builds. */
