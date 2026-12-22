@@ -55,7 +55,7 @@ export function BoardPost({ date }: { date: string }) {
         <h2 id="board-h" className="type-wide tnum m-0 text-[24px] lg:text-[32px]">
           {you === null ? t("board.post.title") : players === 1 ? t("board.standing.only") : t("board.standing", { rank: ordinal(you.rank), players })}
         </h2>
-        {you === null ? (
+        {you === null && !again ? (
           <form onSubmit={(e) => void send(e)} noValidate className="flex flex-col gap-3 sm:max-w-[420px]">
             <label htmlFor={field} className="font-semibold">{t("board.post.label")}</label>
             <input
@@ -72,7 +72,8 @@ export function BoardPost({ date }: { date: string }) {
               <Link href="/privacy#board" className={cx("text-link rounded-part text-board", FOCUS_RING)}>{t("board.post.privacy")}</Link>
             </p>
           </form>
-        ) : again ? <p className="m-0">{t("board.again")}</p> : null}
+        ) : null}
+        {again ? <p className="m-0">{t("board.again")}</p> : null}
         <Button href="/leaderboard" variant="secondary" fullWidth={false} className="self-start">{t("board.see")}</Button>
       </div>
       {rows.length === 0 ? null : <div><BoardTable rows={rows.slice(0, TOP)} you={you} caption={t("board.title")} /></div>}
