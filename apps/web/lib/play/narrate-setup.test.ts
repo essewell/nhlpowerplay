@@ -26,22 +26,22 @@ const texts = (log: RunEvent[]): string[] => narrate(log, 0, ctx).lines.map((l) 
 
 test("entry with lane + setup: method, lane and formation in one line", () => {
   const log = [call, entry(true, { lane: "left" }), ev("setup", 4, { trigger: "entry", method: "carry", lane: "left", formation: "umbrella", side: "left", carrierId: 1 })];
-  assert.deepEqual(texts(log), ["Carry-in on the left · Umbrella set up"]);
+  assert.deepEqual(texts(log), ["Carry-in on the left, Umbrella set up"]);
 });
 
 test("entry setup for overload names its side; middle reads 'up the middle'; a drop names the trailer who has it", () => {
   const over = [call, entry(true), ev("setup", 4, { trigger: "entry", method: "dump", lane: "right", formation: "overload", side: "right", carrierId: 1 })];
-  assert.deepEqual(texts(over), ["Dump-in on the right · Overload set up on the right"]);
+  assert.deepEqual(texts(over), ["Dump-in on the right, Overload set up on the right"]);
   const mid = [call, entry(true), ev("setup", 4, { trigger: "entry", method: "carry", lane: "middle", formation: "spread", side: "left", carrierId: 1 })];
-  assert.deepEqual(texts(mid), ["Carry-in up the middle · Spread set up"]);
+  assert.deepEqual(texts(mid), ["Carry-in up the middle, Spread set up"]);
   const drop = [call, entry(true), ev("setup", 4, { trigger: "entry", method: "drop", lane: "left", formation: "umbrella", side: "left", carrierId: 2 })];
-  assert.deepEqual(texts(drop), ["Drop pass on the left to Bravo · Umbrella set up"]);
+  assert.deepEqual(texts(drop), ["Drop pass on the left to Bravo, Umbrella set up"]);
 });
 
 test("entry fallbacks: no lane/formation fields -> the plain line; lane only -> lane without setup", () => {
   assert.deepEqual(texts([call, entry(true)]), ["Zone entry works, AAA set up"]);
   assert.deepEqual(texts([call, entry(true, { lane: "right" })]), ["Carry-in on the right"]);
-  assert.deepEqual(texts([call, entry(true), ev("setup", 4, { trigger: "entry", formation: "spread" })]), ["Zone entry works, AAA set up · Spread set up"]);
+  assert.deepEqual(texts([call, entry(true), ev("setup", 4, { trigger: "entry", formation: "spread" })]), ["Zone entry works, AAA set up, Spread set up"]);
 });
 
 test("failed entry mentions the lane when logged, the plain wording when not", () => {
@@ -57,14 +57,14 @@ test("offensive draw won: the faceoff setup event appends the formation", () => 
     ev("draw:faceoff", 1, { takerId: 1, hit: true }),
     ev("setup", 1, { trigger: "faceoff", formation: "overload", side: "left", dot: "oz_left" }),
   ];
-  assert.deepEqual(texts(log), ["Faceoff won by Alpha · Overload set up on the left"]);
+  assert.deepEqual(texts(log), ["Faceoff won by Alpha, Overload set up on the left"]);
 });
 
 test("setup event never becomes the generic line, even alone or with an unknown formation or an unknown lane", () => {
   const alone = [call, ev("setup", 4, { trigger: "entry", formation: "umbrella" })];
   assert.ok(!texts(alone).includes("Play continues"));
   const unknown = [call, entry(true), ev("setup", 4, { trigger: "entry", method: "carry", lane: "diagonal", formation: "big_box" })];
-  assert.deepEqual(texts(unknown), ["Zone entry works, AAA set up · big box set up"]);
+  assert.deepEqual(texts(unknown), ["Zone entry works, AAA set up, big box set up"]);
 });
 
 test("real engine: every zone entry logs a setup that narrates with lane and formation, never the unknown line", () => {

@@ -52,7 +52,7 @@ test("faceoff lost names the other team, loss then clear then regroup is grouped
     draw("breakout", 13, true, { method: "pass" }, true),
   ];
   const n = narrate(log, 0, ctx);
-  assert.deepEqual(texts(n), ["Faceoff lost, BBB wins it back", "BBB clear the zone", "Regroup · 0:12 off the clock"]);
+  assert.deepEqual(texts(n), ["Faceoff lost, BBB wins it back", "BBB clear the zone", "Regroup, 0:12 off the clock"]);
   assert.equal(n.elapsedS, 13);
   assert.equal(n.tone, "bad");
 });

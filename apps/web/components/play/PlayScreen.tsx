@@ -431,7 +431,6 @@ function Intro({ snapshot, onStart }: { snapshot: RunSnapshot; onStart: () => vo
     <div className="flex h-full flex-col gap-3">
       <p className="type-wide m-0 text-[26px] leading-[1.05] lg:text-[32px]">{situationHeadline(scenario)}</p>
       <p className="m-0 text-[16px] leading-snug">{matchupLine(scenario)}</p>
-      {scenario.stakes === null ? null : <p className="m-0 text-[15px] leading-snug text-ice-shade">{scenario.stakes}</p>}
       <p className="m-0 text-[15px] leading-snug text-ice-shade">{fillCopy("bench.how")}</p>
       <p className="m-0 hidden text-[15px] leading-snug text-ice-shade lg:block">{fillCopy("bench.how.grade")}</p>
       {unit.length === 0 ? null : <p className="m-0 text-[15px] leading-snug"><span className="font-bold">{fillCopy("bench.unit")}:</span> {unit.join(", ")}</p>}

@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: repoRoot,
   // The engine ships as TypeScript source (.ts imports); Next must compile it.
   transpilePackages: ["@powerplay/engine"],
+  // Netlify restores .next/cache between deploys, and a deploy on 2026-12-22 shipped the previous commit's pages from it.
+  // Builds take under a minute without the cache, so correctness wins.
+  experimental: { turbopackFileSystemCacheForBuild: false },
   async headers() {
     if (isProduction) return [];
     return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];

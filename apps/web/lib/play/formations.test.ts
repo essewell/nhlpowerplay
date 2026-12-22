@@ -92,8 +92,8 @@ test("isFormationName and labels", () => {
 test("formationChipText: overload carries its side, everything else is just the name; unknown names are prettified", () => {
   assert.equal(formationChipText("umbrella", "left"), "Umbrella");
   assert.equal(formationChipText("one_three_one", "right"), "1-3-1");
-  assert.equal(formationChipText("overload", "left"), "Overload · left");
-  assert.equal(formationChipText("overload", "right"), "Overload · right");
+  assert.equal(formationChipText("overload", "left"), "Overload, left");
+  assert.equal(formationChipText("overload", "right"), "Overload, right");
   assert.equal(formationChipText("overload", undefined), "Overload");
   assert.equal(formationChipText("big_box", "left"), "big box");
 });
