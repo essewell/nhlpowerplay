@@ -16,7 +16,7 @@ on the account (a work one, for example) must not be touched: if PowerPlay is no
 5. Leave every project setting as it comes. The Data API has to stay on (it is by default) with the `public` schema exposed.
 
 ## Check it
-In the SQL editor:
+In the SQL editor (a read-only connection, like the CLI's read-only query mode, may not run `daily_board`):
 - `select public.daily_board('2026-12-22', null, 5);` gives `{"you": null, "rows": [], "players": 0}`.
 - `select has_table_privilege('anon', 'public.daily_scores', 'select'), has_function_privilege('anon', 'public.daily_board(date,text,int)', 'execute'), relrowsecurity from pg_class where oid = 'public.daily_scores'::regclass;`
   gives `false, false, true`.
