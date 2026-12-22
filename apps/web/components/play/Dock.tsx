@@ -7,6 +7,8 @@ import { fillCopy } from "../../lib/play/strings.ts";
 import { pctValue, t } from "../../lib/copy.ts";
 import { cx, FOCUS_RING } from "../ui/cx.ts";
 
+/** Letters that fit a quarter of a phone at the usual size. */
+const LONG_LABEL = 9;
 const MODE_COPY = { pass: "pause.tab.pass", skate: "pause.tab.skate", shoot: "pause.tab.shoot", set_play: "pause.tab.setplay" } as const;
 
 /** One call: name on the left, chance on the right. */
@@ -54,7 +56,7 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
             data-pick={it.id}
             disabled={disabled}
             onClick={() => onPatch(it.patch)}
-            className={cx("pick", FOCUS_RING, it.on && "pick-on", items.length > 4 && "px-0.5 text-[13px]")}
+            className={cx("pick", FOCUS_RING, it.on && "pick-on", (items.length > 4 || items.some((x) => x.label.length > LONG_LABEL)) && "px-0.5 text-[13px]")}
           >
             <span className="block w-full truncate">{it.label}</span>
             {it.p === null ? null : <span className="tnum block text-[13px] font-medium leading-none">{chance(it.p)}</span>}

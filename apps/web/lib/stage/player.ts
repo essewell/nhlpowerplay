@@ -47,6 +47,8 @@ export class StagePlayer {
   private carrierId: number | null = null;
   private station: Station = { at: "bench" };
   private from: { cam: Camera; aim: number } | null = null;
+  /** Where the last shot is lined up from. */
+  private aimFrom: { x: number; y: number } | null = null;
   private move = { t0: 0, ms: 1 };
   private run: Run | null = null;
   private tableKey = "";
@@ -215,7 +217,8 @@ export class StagePlayer {
     const base = this.now();
     if (ctx === null || tableCtx === null || base === null || vp.w === 0) return;
     const aim = this.aim();
-    const scene = aim > 0 ? { ...base, aim } : base;
+    if (this.station.at === "shooter") this.aimFrom = this.station.on;
+    const scene = aim > 0 ? { ...base, aim, ...(this.aimFrom === null ? {} : { aimFrom: this.aimFrom }) } : base;
     const cam = this.camera();
     const view = makeView(cam, vp);
     const since = this.clock - this.shakeAt;

@@ -6,7 +6,7 @@
 import type { EntryMethod, FaceoffTarget, PpFormationName } from "@powerplay/engine/sim-types.ts";
 import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { ShotOption, SpotName } from "@powerplay/engine/constants.ts";
-import { killStyleOf, setPlayTarget } from "@powerplay/engine/tempo.ts";
+import { killStyleOf, setPlayReceiver, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
 import type { RunSnapshot } from "../contracts.ts";
 import { pctValue, spotName, t } from "../copy.ts";
@@ -183,7 +183,13 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
           const words = t(`call.play.${o.call.id}`);
           const label = words.charAt(0).toUpperCase() + words.slice(1);
           const target = from === undefined ? null : setPlayTarget(o.call.id, from);
-          return { key: o.call.id, call: o.call, label, sub: null, spoken: t("call.setPlay", { play: words }), p: o.p, cut: o.cutByClock, at: { ...(target === null ? { x: 60, y: 0 } : spotFeet(target.spot)), z: 0 } };
+          const id = target === null || snap.state.carrier.kind !== "pp" ? null : setPlayReceiver(snap.state.ppSpots, snap.state.carrier.id, target.spot);
+          // Standing on the spot already: the tag is his. Otherwise it is where he will meet the puck.
+          const man = id === null || spotOf(id) !== target?.spot ? undefined : men.get(id);
+          return {
+            key: o.call.id, call: o.call, label, sub: id === null ? null : playerLabel(snap, id).lastName, spoken: t("call.setPlay", { play: words }), p: o.p, cut: o.cutByClock,
+            at: man !== undefined ? { ...man, z: 0, head: MAN_FT } : { ...(target === null ? { x: 60, y: 0 } : spotFeet(target.spot)), z: 0 },
+          };
         }),
       };
     }

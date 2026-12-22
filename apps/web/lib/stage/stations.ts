@@ -29,6 +29,8 @@ function fit(cam: Camera, vp: Viewport, x: number, halfW: number): Camera {
 const SHOOTER_DIST_FT = 31;
 /** Past this angle off the middle the goal mouth is a sliver, so the camera cheats back toward the front. */
 const SHOOTER_MAX_ANGLE = 0.72;
+/** In tight, a step sideways would swing the camera round the post: aim as if from this far out. */
+const SHOOTER_MIN_OUT_FT = 16;
 const MOUTH_SHARE = 0.56;
 
 export function cameraFor(s: Station, vp: Viewport): Camera {
@@ -53,7 +55,7 @@ export function cameraFor(s: Station, vp: Viewport): Camera {
         : fit({ pos: { x: -84, y: 0, z: 100 }, look: { x: 25, y: 0, z: 0 }, fov: 30 }, vp, 4, 44);
     case "shooter": {
       const dx = GOAL.x - s.on.x, dy = -s.on.y;
-      const angle = Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(dy, Math.max(4, dx))));
+      const angle = Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(dy, Math.max(SHOOTER_MIN_OUT_FT, dx))));
       const dist = SHOOTER_DIST_FT;
       const pos = { x: GOAL.x - Math.cos(angle) * dist, y: -Math.sin(angle) * dist, z: 8.5 };
       const mouth = (vp.w * MOUTH_SHARE) / (2 * GOAL.halfW * Math.cos(angle * 0.8));

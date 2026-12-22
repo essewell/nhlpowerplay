@@ -27,8 +27,9 @@ export interface Scene {
   /** Pause light: 0 = play, 1 = table dimmed except the carrier's spotlight at (x, y). */
   hush: number;
   spot: { x: number; y: number };
-  /** 0..1: aiming. Men who are not in front of the net fade out so the shooter can see it. */
+  /** 0..1: aiming, from `aimFrom`. Only men on the line to the net stay, see-through, so the shooter can pick a corner. */
   aim?: number;
+  aimFrom?: { x: number; y: number };
   /** Paint a yellow ring on the ice at `spot`: the man the call is for. */
   ring?: boolean;
 }
@@ -45,8 +46,53 @@ export const EMPTY_SCENE: Omit<Scene, "men" | "goalie" | "puck"> = {
   lamp: 0, house: 0, cheer: 0, cheerPhase: 0, bulge: { amount: 0, y: 0, z: 2 }, hush: 0, spot: { x: 60, y: 0 },
 };
 
-/** Anyone this close to the net is a screen worth seeing. */
-const SCREEN_FT = 13;
+/** A man this close to the line from the shooter to the net is a screen worth seeing, this solid. */
+const SCREEN_FT = 4;
+/** ...and this close to the net. Anyone nearer the camera would be a wall of colour. */
+const SCREEN_DEEP_FT = 13;
+const SCREEN_SOLID = 0.5;
+/** The shooter himself, and anyone standing on his toes, is behind the camera. */
+const SHOOTER_FT = 7;
+
+/** O(1). Does this man stand between the shooter and the net? */
+function screens(m: { x: number; y: number }, from: { x: number; y: number }): boolean {
+  const dx = GOAL.x - from.x, dy = -from.y, len = Math.hypot(dx, dy);
+  if (len === 0) return false;
+  const along = ((m.x - from.x) * dx + (m.y - from.y) * dy) / len;
+  return along > SHOOTER_FT && along < len && len - along < SCREEN_DEEP_FT && Math.abs((m.x - from.x) * dy - (m.y - from.y) * dx) / len < SCREEN_FT;
+}
+
+/** One sheet of glass to draw a see-through man on, so his arm does not show through his sweater. Made on first use. */
+let glass: HTMLCanvasElement | null = null;
+/** Paint `f` as one flat picture at `alpha`, inside the box (CSS px). Falls back to plain alpha outside a browser. O(1). */
+function seeThrough(ctx: Ctx, alpha: number, box: { x: number; y: number; w: number; h: number }, f: (on: Ctx) => void): void {
+  const { width, height } = ctx.canvas ?? { width: 0, height: 0 };
+  if (glass === null && typeof document !== "undefined") glass = document.createElement("canvas");
+  const on = glass?.getContext("2d") ?? null;
+  ctx.save();
+  if (glass === null || on === null || width === 0) { ctx.globalAlpha = alpha; f(ctx); ctx.restore(); return; }
+  if (glass.width !== width || glass.height !== height) { glass.width = width; glass.height = height; }
+  const m = ctx.getTransform();
+  const x = Math.max(0, Math.floor(box.x * m.a + m.e)), y = Math.max(0, Math.floor(box.y * m.d + m.f));
+  const w = Math.min(width - x, Math.ceil(box.w * m.a)), h = Math.min(height - y, Math.ceil(box.h * m.d));
+  if (w > 0 && h > 0) {
+    on.setTransform(1, 0, 0, 1, 0, 0);
+    on.clearRect(x, y, w, h);
+    on.setTransform(m);
+    f(on);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(glass, x, y, w, h, x, y, w, h);
+  }
+  ctx.restore();
+}
+/** Everything a man and his reflection can cover on screen. O(1). */
+function boxOf(view: View, m: SceneMan): { x: number; y: number; w: number; h: number } {
+  const { x, y, s } = projectSpot(view, m);
+  return { x: x - s * MAN_BOX.SIDE_FT, y: y - s * MAN_BOX.UP_FT, w: s * MAN_BOX.SIDE_FT * 2, h: s * (MAN_BOX.UP_FT + MAN_BOX.DOWN_FT) };
+}
+/** Drawn size with the stick out; the figures are taller than men (MAN_FT). */
+const MAN_BOX = { SIDE_FT: 10, UP_FT: 15, DOWN_FT: 11 } as const;
 
 const hop = (s: Scene) => (i: number): number => (s.cheer <= 0 ? 0 : s.cheer * Math.max(0, Math.sin(s.cheerPhase * 9 + i * 1.7)));
 
@@ -62,12 +108,12 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   if (scene.hush > 0.01 && scene.ring === true) paintRing(ctx, view, scene);
   drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z);
   drawNetFrame(ctx, view);
-  const aim = scene.aim ?? 0;
-  const shown = (m: SceneMan): number => (aim <= 0 ? 1 : 1 - aim * (Math.hypot(GOAL.x - m.x, m.y) < SCREEN_FT ? 0.35 : 1));
+  const aim = scene.aim ?? 0, from = scene.aimFrom ?? scene.spot;
+  const shown = (m: SceneMan): number => (aim <= 0 ? 1 : 1 - aim * (screens(m, from) ? 1 - SCREEN_SOLID : 1));
   const men = scene.men.filter((m) => shown(m) > 0.02);
-  const faded = (m: SceneMan, f: () => void) => (): void => { ctx.save(); ctx.globalAlpha = shown(m); f(); ctx.restore(); };
-  for (const m of men) faded(m, () => drawShadow(ctx, view, m.x, m.y, m.z ?? 0))();
-  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: faded(m, () => drawMan(ctx, view, m)) }));
+  const paint = (m: SceneMan, f: (on: Ctx) => void): void => { const a = shown(m); if (a >= 1) f(ctx); else seeThrough(ctx, a, boxOf(view, m), f); };
+  for (const m of men) paint(m, (on) => drawShadow(on, view, m.x, m.y, m.z ?? 0));
+  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m)) }));
   items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie) });
   const puck = scene.puck;
   if (puck !== null) items.push({ d: depthOf(view, puck.x, puck.y) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });
