@@ -22,8 +22,8 @@ In the SQL editor (a read-only connection, like the CLI's read-only query mode, 
   gives `false, false, true`.
 
 ## Tell Netlify
-Site `powerplay-game`, context **production** only, scope Functions where the plan has scopes. Previews keep their practice
-board and never write here.
+Site `powerplay-game`, context **production** only, scope Functions where the plan has scopes. Previews and branch
+deploys use a practice board even if they can see these settings (`pickStore`), but the key has no business there.
 
 | Name | What | Secret |
 |---|---|---|

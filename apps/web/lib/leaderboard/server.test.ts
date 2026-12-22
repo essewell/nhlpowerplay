@@ -12,7 +12,7 @@ import { FORMATIONS } from "../play/formations.ts";
 import { RUN_VERSION, type StoredRun } from "../run/persistence.ts";
 import { roundLoss } from "./score.ts";
 import { handleBoard, MAX_BODY_BYTES, type BoardDeps } from "./server.ts";
-import { memoryStore, POSTS_PER_CONNECTION, supabaseStore, type BoardStore } from "./store.ts";
+import { memoryStore, pickStore, POSTS_PER_CONNECTION, supabaseStore, type BoardStore } from "./store.ts";
 import { BOARD_PATH, PLAYER_HEADER, type Board, type PostReply } from "./types.ts";
 
 const EXPORT = new URL("../../../../data-pipeline/data/export/", import.meta.url);
@@ -170,4 +170,30 @@ test("supabaseStore: calls the migration's functions, key in the apikey header o
     const fn = s.url.split("/").pop()!, args = new RegExp(`create function public\\.${fn}\\(([^)]*)\\)`).exec(sql)?.[1] ?? "";
     assert.deepEqual(Object.keys(s.body).sort(), [...args.matchAll(/\bp_\w+/g)].map((m) => m[0]).sort(), fn);
   }
+});
+
+test("only the production deploy picks the database, even when every deploy can see its settings", async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => { asked.push(String(url)); return Response.json({ players: 0, rows: [], you: null }); });
+  const both = { url: "https://db.test", key: "sb_secret_x", practice: false };
+
+  const live = pickStore({ ...both, context: "production" });
+  assert.deepEqual([live.practice, live.secret], [false, both.key]);
+  await live.store!.board("2026-12-22", null, 5);
+  assert.deepEqual(asked, ["https://db.test/rest/v1/rpc/daily_board"]);
+
+  for (const context of ["deploy-preview", "branch-deploy", "preview-server", "dev", "Production", "production "]) {
+    const p = pickStore({ ...both, context });
+    assert.deepEqual([p.practice, p.secret], [true, "practice"], context);
+    await p.store!.board("2026-12-22", null, 5);
+    await p.store!.remove("nobody");
+  }
+  for (const context of ["", undefined]) {
+    assert.equal(pickStore({ ...both, context }).store, null, "a local server with the settings");
+    assert.equal(pickStore({ ...both, context, practice: true }).practice, true);
+  }
+  for (const half of [{ url: "" }, { key: "" }, { url: undefined }, { key: undefined }]) {
+    assert.deepEqual(pickStore({ ...both, ...half, context: "production", practice: true }), { store: null, practice: false, secret: "" });
+  }
+  assert.equal(asked.length, 1, "nothing but production reached the database");
 });

@@ -88,3 +88,19 @@ export function memoryStore(): BoardStore {
     },
   };
 }
+
+/** `secret` keys the hash of a connection. */
+export interface PickedStore { store: BoardStore | null; practice: boolean; secret: string }
+
+/**
+ * Only the production deploy may use the database, whatever settings the others can see. Every other Netlify deploy, and a
+ * local server that asks for it, gets a practice board. `context` is Netlify's CONTEXT, fixed at build; unset off Netlify.
+ */
+export function pickStore(env: { context?: string; url?: string; key?: string; practice: boolean }): PickedStore {
+  const { context = "", url = "", key = "" } = env;
+  if (context === "production") {
+    return url !== "" && key !== "" ? { store: supabaseStore({ url, key }), practice: false, secret: key } : { store: null, practice: false, secret: "" };
+  }
+  const practice = context !== "" || env.practice;
+  return { store: practice ? memoryStore() : null, practice, secret: "practice" };
+}

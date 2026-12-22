@@ -36,8 +36,8 @@ can be static or use the Next.js runtime, whichever the app session's build need
 - **Names:** 2 to 16 letters, digits, spaces, hyphens and apostrophes, and a short word list. For the rest set `hidden` on
   the row in the Supabase table editor.
 - **Floods:** 20 posts a day from one connection, counted by a keyed hash that is wiped later.
-- **States:** no settings: the board says it isn't up yet and Results doesn't mention it. Previews: a practice board in the
-  server's memory. Production with both settings: the real one. Setting it up: `supabase/README.md`.
+- **States:** no settings: the board says it isn't up yet and Results doesn't mention it. Previews and branch
+  deploys: a practice board in the server's memory, whatever settings they see. Production with both settings: the real one. Setting it up: `supabase/README.md`.
 - **After launch:** a change to the engine or the ratings needs `RUN_VERSION`, as before. Players on a page from before the
   deploy are told their run can't be scored any more.
 

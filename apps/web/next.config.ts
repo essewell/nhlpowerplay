@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
     BUILD_COMMIT: checkedOut(),
     // Netlify gives these to the build, not to a running function, so they are fixed here. Nothing secret goes in this block.
     DEPLOY_ORIGIN: process.env.DEPLOY_URL ?? "",
-    PRACTICE_BOARD: process.env.CONTEXT === "deploy-preview" ? "on" : (process.env.PRACTICE_BOARD ?? ""),
+    DEPLOY_CONTEXT: process.env.CONTEXT ?? "",
   },
   // Monorepo: trace files from the repo root so workspace packages are included.
   outputFileTracingRoot: repoRoot,
