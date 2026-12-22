@@ -49,10 +49,15 @@ async function visibleText(page: Page): Promise<string> {
 /** Wait until the table is at rest: a call is wanted, or the power play is over. `skip` jumps to the end of each play. */
 export async function nextTurn(page: Page, skip = true): Promise<"call" | "over"> {
   const deadline = Date.now() + TURN_MS;
+  let seen: "call" | "over" | null = null;
   while (Date.now() < deadline) {
-    if (await isPlaying(page)) { if (skip) await page.keyboard.press("Escape"); }
-    else if (await resultsKey(page).isVisible()) return "over";
-    else if (await calls(page).first().isVisible()) return "call";
+    if (await isPlaying(page)) { seen = null; if (skip) await page.keyboard.press("Escape"); }
+    else {
+      const now = await resultsKey(page).isVisible() ? "over" : await calls(page).first().isVisible() ? "call" : null;
+      // Twice in a row: a new pause is on the page for a frame before its play starts.
+      if (now !== null && now === seen) return now;
+      seen = now;
+    }
     await page.waitForTimeout(POLL_MS);
   }
   throw new Error(`Neither a call nor the end after ${TURN_MS} ms (${page.url()}). Visible text: ${await visibleText(page)}`);

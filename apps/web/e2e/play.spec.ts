@@ -77,7 +77,7 @@ test("Skip, a tap on the ice, Space, Enter and Escape each end the play", async 
     expect(await nextTurn(page), `${name}: the run is still on`).toBe("call");
     await byDock(page, n);
     await landed(page, "daily", n + 1);
-    expect(await isPlaying(page), `${name}: the play is on the table`).toBe(true);
+    await expect(skipKey(page), `${name}: the play is on the table`).toBeVisible();
     // Once to the outcome, once to the end, and once more if it was a goal and is being replayed.
     for (let i = 0; i < 3 && await isPlaying(page); i++) {
       await skip();
