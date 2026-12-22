@@ -8,7 +8,7 @@ import { reportFor } from "../grade/review.ts";
 import { TEST_BASE, fixtureSource, firstOption, makeFiles, SCENARIO_A, SCENARIO_B, type FileMap } from "../testing/fixtures.ts";
 import { RunController, type ControllerDeps } from "./controller.ts";
 import { HostRunner, RunHost, valuePause, type FromHost, type ToHost } from "./host.ts";
-import { readRun, STORAGE_KEYS, writeRun } from "./persistence.ts";
+import { readRun, RUN_VERSION, STORAGE_KEYS, writeRun } from "./persistence.ts";
 import type { PlanOpts } from "./plan.ts";
 import { createMemoryStore, createStore, type KeyValueStore } from "./store.ts";
 import { InlineTransport, type Transport } from "./transport.ts";
@@ -244,7 +244,7 @@ test("controller edge: malformed scenario JSON -> error state, UI never gets a t
 test("controller edge: a save that no longer replays is discarded and the scenario starts fresh", async () => {
   const store = createMemoryStore();
   writeRun(store, {
-    v: 2, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "one_three_one",
+    v: RUN_VERSION, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "one_three_one",
     calls: [{ type: "pass", to: 424242 }], ended: false,
   });
   const ctl = await open(deps({ store }));

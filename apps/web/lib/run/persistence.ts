@@ -7,8 +7,9 @@
  *   powerplay.v1.daily.history  string[]    dates (YYYY-MM-DD, America/Vancouver) of finished Dailies, for the streak
  * A StoredRun is the replay key: (scenarioId, seed, formation, calls) -> sim.replay gives the exact state.
  * `formation` is the STARTING formation (RunInput.settings.formation).
- * Version 2: the engine's odds and line-ups changed, so the calls of a version 1 save replay to a different run. Those
- * saves are refused with a reason; the play screen then starts fresh (plan.ts).
+ * RUN_VERSION goes up whenever the engine or its data would replay the same calls to a different run
+ * (replay-lock.test.ts catches the engine half). Older saves are refused with a reason; the play screen then starts
+ * fresh (plan.ts).
  *
  * Reads validate shape and return Result (a corrupt value is an explicit error, never a silent
  * default). Main thread only. All O(size of the value).
@@ -27,7 +28,7 @@ export const STORAGE_KEYS = {
   history: "powerplay.v1.daily.history",
 } as const;
 
-export const RUN_VERSION = 2;
+export const RUN_VERSION = 3;
 
 export interface StoredRun {
   v: typeof RUN_VERSION;
@@ -72,7 +73,7 @@ function parseJson(raw: string, label: string): Result<unknown> {
 export function parseStoredRun(raw: unknown, mode: Mode): Result<StoredRun> {
   const label = STORAGE_KEYS.run(mode);
   if (!isRecord(raw)) return err(`${label}: not an object`);
-  if (raw.v === 1) return err(`${label}: saved by an older version of the game, and it would not replay the same`);
+  if (typeof raw.v === "number" && raw.v < RUN_VERSION) return err(`${label}: saved by an older version of the game, and it would not replay the same`);
   if (raw.v !== RUN_VERSION) return err(`${label}: unsupported version ${String(raw.v)}`);
   if (raw.mode !== mode) return err(`${label}: mode is ${String(raw.mode)}`);
   const date = raw.date;

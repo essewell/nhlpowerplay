@@ -5,7 +5,7 @@ import type { Loadable, Mode, RunSnapshot } from "../contracts.ts";
 import { TEST_BASE, fixtureSource, firstOption, makeFiles, SCENARIO_A } from "../testing/fixtures.ts";
 import { RunController, type ControllerDeps } from "./controller.ts";
 import {
-  parseStoredRun, readFormationPref, readRun, setStoredFormation, STORAGE_KEYS, writeFormationPref,
+  parseStoredRun, RUN_VERSION, readFormationPref, readRun, setStoredFormation, STORAGE_KEYS, writeFormationPref,
   writeRun, type StoredRun,
 } from "./persistence.ts";
 import { planRun } from "./plan.ts";
@@ -13,7 +13,7 @@ import { createMemoryStore, createStore, type KeyValueStore } from "./store.ts";
 import { InlineTransport } from "./transport.ts";
 
 const run = (patch: Partial<StoredRun> = {}): StoredRun => ({
-  v: 2, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "umbrella", calls: [], ended: false, ...patch,
+  v: RUN_VERSION, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "umbrella", calls: [], ended: false, ...patch,
 });
 
 // ---------------------------------------------------------------- persistence

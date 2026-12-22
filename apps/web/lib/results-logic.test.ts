@@ -7,7 +7,7 @@ import {
   betterCall, callWords, classifyStored, clockLeft, filmClock, GRADE_EMOJI, luckSentence, parseMode, percentileValue, pointsText,
   ptsText, realBenchLine, resultWord, sameCall, selectBanner, shareText, shareTitle, standingText, summarizeRun, type CallContext, type RunSummary,
 } from "./results-logic.ts";
-import type { StoredRun } from "./run/persistence.ts";
+import { RUN_VERSION, type StoredRun } from "./run/persistence.ts";
 
 const goalEvent = (side: "pp" | "pk", period: number, elapsedS: number): RunEvent => ({
   i: 0, callIndex: 0, atS: 0, clock: { period, elapsedS }, kind: "goal", detail: { side },
@@ -154,7 +154,7 @@ test("parseMode: daily and endless only", () => {
 });
 
 const stored = (patch: Partial<StoredRun>): StoredRun =>
-  ({ v: 2, mode: "daily", date: "2099-01-01", scenarioId: "s", seed: 1, formation: "one_three_one", calls: [], ended: false, ...patch });
+  ({ v: RUN_VERSION, mode: "daily", date: "2099-01-01", scenarioId: "s", seed: 1, formation: "one_three_one", calls: [], ended: false, ...patch });
 
 test("classifyStored: ended, in progress, nothing, unreadable", () => {
   assert.deepEqual(classifyStored(ok(stored({ ended: true }))), { access: "ended", date: "2099-01-01" });

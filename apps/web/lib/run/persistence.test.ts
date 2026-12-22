@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  clearRun, MAX_HISTORY_DATES, parseStoredRun, readDailyHistory, readQueue, readRun, recordDailyFinished, STORAGE_KEYS,
+  clearRun, MAX_HISTORY_DATES, parseStoredRun, readDailyHistory, readQueue, readRun, RUN_VERSION, recordDailyFinished, STORAGE_KEYS,
   writeQueue, writeRun, type StoredRun,
 } from "./persistence.ts";
 import { dailyStatus, planRun, type PlanDeps } from "./plan.ts";
@@ -9,7 +9,7 @@ import { createMemoryStore, createStore } from "./store.ts";
 import { fixtureSource, SCENARIO_A, SCENARIO_B } from "../testing/fixtures.ts";
 
 const run = (patch: Partial<StoredRun> = {}): StoredRun => ({
-  v: 2, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "one_three_one",
+  v: RUN_VERSION, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "one_three_one",
   calls: [{ type: "pass", to: 9900002 }], ended: false, ...patch,
 });
 
@@ -90,7 +90,7 @@ test("persistence edge: corrupt values are explicit errors, not defaults", () =>
   const cases: [string, unknown][] = [
     ["not an object", 5],
     ["older version", { ...run(), v: 1 }],
-    ["newer version", { ...run(), v: 3 }],
+    ["newer version", { ...run(), v: RUN_VERSION + 1 }],
     ["no version", { ...run(), v: undefined }],
     ["no formation", { ...run(), formation: undefined }],
     ["wrong mode", { ...run(), mode: "endless" }],
@@ -120,7 +120,7 @@ test("persistence edge: a version 1 save (old engine) is refused with the reason
   assert.match(String(warn.mock.calls[0]?.arguments[0]), /older version/);
   const saved = readRun(store, "daily");
   assert.ok(saved.ok);
-  assert.equal(saved.value?.v, 2);
+  assert.equal(saved.value?.v, RUN_VERSION);
 });
 
 test("persistence: endless queue state round-trips and rejects corrupt counts", () => {
