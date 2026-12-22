@@ -7,28 +7,32 @@ Owned by Claude Code. One row per step in docs/KICKOFF.md; a step is done only w
 | 0 Local setup | engine tests 17 pass; pipeline tests 20 pass | done | 2026-10-18 | Node 24.15.0, pnpm 10.4.1, Python 3.12.10 |
 | 1 Scaffold monorepo | CI green; `pnpm dev` serves empty home page in design colours and fonts | done | 2026-10-18 | CI run 39161201119 green on 32d4cec (engine, pipeline, web). Home verified at 390 px: bg #0B1220, Barlow Condensed 700, IBM Plex Sans. Repo: github.com/essewell/nhlpowerplay, default branch main |
 | 2 Engine sim core | determinism test + 10k fuzz pass; Big-O comments present | done | 2026-10-18 | CI green on f0e45f5. 338 engine tests in ~7 s: 10k fuzz over 11 fixtures with zero errors, determinism + replay + JSON resume, calibration within 2 sigma. engine-reviewer: gate passes after roster fix. XState run machine. |
-| 3 Data into the app | all exported files validate; a scenario loads in a unit test | not started | | export not ready yet: use synthetic dev fixtures |
-| 4 Screens | Playwright mobile test plays the Daily start to finish; axe shows no contrast errors | rebuilt, e2e not run yet | 2026-12-22 | New play screen (docs/DIRECTION.md). Unit tests: every board, tag and tap over fuzzed runs, the choreographer, the live table on a fake clock. e2e rewritten, 30 tests on synthetic data: whole runs by tap, by keyboard and with reduced motion; reload, skip, goal and replay, next Endless deal; axe, 44 px targets and sideways overflow on every screen of a run. The e2e specs run only in GitHub Actions |
-| 5 Grader, results, share | one pause grades in <150 ms on a mid-range phone profile | not started | | |
-| 6 Backend | server score equals client score on 1,000 fuzzed runs; RLS tests pass | not started | | |
-| 7 Deploy | the 5-step audit in CLAUDE.md passes on the preview URL | not started | | |
+| 3 Data into the app | all exported files validate; a scenario loads in a unit test | done | 2026-12-22 | 403 real playoff power plays; `data.test.ts` loads every one; the web build fails on a bad export |
+| 4 Screens | Playwright mobile test plays the Daily start to finish; axe shows no contrast errors | done | 2026-12-22 | New play screen (docs/DIRECTION.md). Unit tests: every board, tag and tap over fuzzed runs, the choreographer, the live table on a fake clock. e2e rewritten, 30 tests on synthetic data: whole runs by tap, by keyboard and with reduced motion; reload, skip, goal and replay, next Endless deal; axe, 44 px targets and sideways overflow on every screen of a run. All 30 pass in GitHub Actions, the only place they run |
+| 5 Grader, results, share | one pause grades in <150 ms on a mid-range phone profile | done, except the phone timing | 2026-12-22 | Exact grader, checked against raw play (`grader.mc.test.ts`). 19 ms median and 71 ms at the 95th percentile in Node on a cloud machine; no phone measured. Percentile against 2,000 simulated benches |
+| 6 Backend | server score equals client score on 1,000 fuzzed runs; RLS tests pass | deferred to v1.1 | 2026-10-18 | docs/LAUNCH.md |
+| 7 Deploy | the 5-step audit in CLAUDE.md passes on the preview URL | on the preview (PR #2), waiting for Emmett | 2026-12-22 | Audit below. Merging to main puts it live. A PR preview serves the push before the latest one: check the `build` meta tag |
 
 ## Carry-overs
 
 Closed in Step 2a (a8f4e5a): EndlessQueue Result API, distance/lane input validation, non-finite positions,
 edge-case tests for every public likelihood and modes function, single `Result<T>`, `noUncheckedIndexedAccess` on.
 
-Open, for Step 3 (data into the app):
-- DATA_STATUS note: 42 of 400 mined scenarios are zero-length power plays (start_t == end_t); `playable()` must
-  require end_t > start_t (or a minimum duration constant). Also check `2015030164-p3-1200` (starts at 1200 s, 6v4, 600 s left).
-- Loader must pass a PP roster covering `clock.maxPpStrength` (bench skaters allowed); `initRun` rejects short rosters.
-- Pipeline: `segments.py` sets `pp_remaining_s` from the PK team's last penalty only (wrong for 5v3, misconducts,
-  coincidental minors) and the export has no penalties list. Add `state.penalties[]` and `goalie_pulled` to the
-  export; the loader falls back to minor / double minor / major by remaining time when absent.
-- Zod schemas must reject bad base-rate rows (negative attempts, `p_unblocked` outside [0, 1]); `baseRate` trusts them.
-- `dailyScenario` checks only the date's shape (2026-13-45 passes) and does not dedupe the pool.
+Closed in Steps 3 to 5: zero-length power plays, rosters, `penalties[]` and `goalie_pulled` in the export, base-rate
+validation, calendar dates, and tuning (`pacing.test.ts` holds the targets).
 
-Open, for tuning (Step 5 playtests): sim probabilities are ASSUMPTION constants; a random policy ends about 8% of
-runs in a shorthanded goal, likely too high.
+Deferred engine edge cases: 8 (offline submit) -> Step 6; 10 (slow device) no longer applies: the grader does no rollouts.
 
-Deferred engine edge cases: 8 (offline submit) -> Step 6; 10 (slow device, fewer rollouts) -> Step 5.
+## Audit, 2026-12-22 (the five steps in CLAUDE.md)
+
+1. **Intent.** Play stops when the puck reaches a stick; pass, skate, shoot (type, then a spot on the net) or a set play,
+   each with a small chance; Daily is the same for everyone, Endless is dealt; real playoff power plays. No backend.
+2. **Edge cases.** One second left (a shot still fits, and the pause opens on it); a save from older odds (refused);
+   storage blocked or corrupt (plays on, says so); reload in the middle; a held key; Skip in the middle of a play; a set
+   play and a pass that share a man; no Daily for the date; nobody but defencemen for the draw.
+3. **Integration.** Engine, pipeline, web and 30 Playwright tests in CI. The dock, the tags on the ice and the number
+   keys read one list of calls.
+4. **UX stress.** Played on the preview: whole Endless runs at 1440x860 and 500x860 and part of one at 880x600. In CI:
+   390 px by tap, keyboard alone, reduced motion, axe, 44 px targets, no sideways scroll at 320.
+   Not done: a real phone, a real screen reader, listening to the sound, a goal seen outside CI.
+5. **Docs.** This file, LAUNCH, COPY, DESIGN, DIRECTION and CLAUDE.md match the code.

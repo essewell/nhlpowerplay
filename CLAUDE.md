@@ -25,7 +25,7 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
   - `lib/**/*.test.ts` and `test/` run in node; `lib/testing/` holds their fixtures. `e2e/` is Playwright on the
     synthetic `dev-fixtures/`; `e2e/bench.ts` knows how to play the game.
 - `data-pipeline/` — Python 3.10+, stdlib only. Builds the scenario/ratings DB from NHL
-  play-by-play 2015-16..2025-26 and exports JSON. Never called at runtime.
+  play-by-play 2009-10..2025-26 and exports JSON. Never called at runtime.
 - `data-pipeline/data/export/` — pipeline output, committed; `apps/web` predev/prebuild
   copies it into the gitignored `apps/web/public/data/` (`data-sync.ts`; a bad export fails the build).
 
@@ -43,6 +43,8 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
 - Big-O comment on every algorithm; thread/worker ownership comment at the top of stateful modules.
 - Tests: happy path + at least 5 edge cases per public function; a determinism test for any
   engine change (same seed + same calls => identical run).
+- A saved run is only its calls. An engine, ratings or base-rate change that alters replays needs `RUN_VERSION` raised
+  (`lib/run/persistence.ts`); `replay-lock.test.ts` catches the engine half.
 - New dependency => say why in the PR description.
 - Before declaring done: Intent Validation, Edge Case Audit (>=5), Integration Verification,
   UX Stress Test, Documentation Sync.

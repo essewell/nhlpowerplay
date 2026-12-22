@@ -6,8 +6,7 @@ and how the pages outside the bench are put together. Wording: `docs/COPY.md`.
 ## Tokens
 Source: `apps/web/lib/stage/paint.ts` (and `lib/share/grade-art.ts` for the four grades). `apps/web/app/globals.css`
 mirrors them as `--color-<kebab-name>`; `test/tokens.test.ts` fails on a drifted hex, an invented colour or a text pair
-under 4.5:1. The old names at the bottom of the `@theme` block (`bg`, `surface`, `accent`, `pp`...) are aliases for
-`components/play` and go when it does.
+under 4.5:1. `side:` is the layout for anything wider than tall: the bench beside the rink instead of under it.
 
 | Class | What it is |
 | --- | --- |

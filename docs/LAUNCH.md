@@ -29,24 +29,30 @@ can be static or use the Next.js runtime, whichever the app session's build need
 Data
 - [ ] Stage 3 rebuilt on the fixed pipeline; `run_status.json` all 0; 27/27 curated verified
 - [ ] No zero-length or over-length power plays in the mined pool; loader gate test passes on the full export
-- [ ] Schedule covers at least 90 days from launch day (Pacific time)
-- [ ] `data/raw/` and `powerplay.db` excluded from git (.gitignore)
+- [x] Schedule covers at least 90 days from launch day (Pacific time): 2026-12-22 to 2028-01-28. If launch is not
+      Dec 22, run `python3 -m pipeline.build reschedule --start <date>` first, or the first Dailies are skipped
+- [x] `data/raw/` and `powerplay.db` excluded from git (.gitignore)
 
 App
-- [ ] Playwright mobile test plays Daily start to finish (Step 4 gate)
-- [ ] axe: no contrast errors; every grade shows icon + colour + word
+- [x] Playwright mobile test plays Daily start to finish (Step 4 gate)
+- [x] axe: no contrast errors; every grade shows icon + colour + word
 - [ ] One pause grades in < 150 ms on a mid-range phone profile, or falls back to "approx" (Step 5 gate)
-- [ ] Reload mid-run resumes; no second Daily attempt; Daily rolls over at midnight America/Vancouver
+      (2026-12-22: 19 ms median, 71 ms at the 95th percentile, 154 ms at worst in Node on a cloud machine, in the worker
+      so it never holds a frame. Not measured on a phone)
+- [x] Reload mid-run resumes; no second Daily attempt; Daily rolls over at midnight America/Vancouver.
+      A save from before an odds change is refused, so that player starts the Daily again: after launch, change the
+      engine or the ratings only together with `RUN_VERSION` (`lib/run/replay-lock.test.ts` fails if the engine half is forgotten)
 - [ ] Offline: run finishes and is saved locally
-- [ ] No synthetic fixture bundled in production (build fails if one is)
-- [ ] No hard-coded years, stats or names: everything from export + COPY.md
+- [x] No synthetic fixture bundled in production (build fails if one is)
+- [x] No hard-coded years, stats or names: everything from export + COPY.md
 
 Content and legal
-- [ ] Privacy + Terms pages live and accurate to what v1 actually does (no analytics/ads unless the policy is updated)
-- [ ] Non-affiliation notice in footer, About and Terms
-- [ ] No NHL/NHLPA/team logos, crests or team colour schemes anywhere (including OG images)
+- [ ] Privacy + Terms pages live and accurate to what v1 actually does (no analytics/ads unless the policy is updated).
+      They match the code as of 2026-12-22; the "last updated" date is still empty (`lib/site.ts`)
+- [x] Non-affiliation notice in footer, About and Terms
+- [x] No NHL/NHLPA/team logos, crests or team colour schemes anywhere (including OG images)
 - [ ] Emmett has read the NHL terms summary below and accepted the risk, or sought advice
-- [ ] Contact email set ({contactEmail} in COPY.md)
+- [ ] Contact email set ({contactEmail} in COPY.md; `contactEmail` in `lib/site.ts`). Until then both pages show a placeholder
 
 Deploy
 - [x] Netlify site created on Emmett's personal team `essewell` (slug `ess-hobby61263`, Free): `powerplay-game`,
@@ -57,7 +63,9 @@ Deploy
 - [x] Previews not indexed (check that the X-Robots-Tag noindex header is present on a deploy preview)
       (verified: deploy-preview-1 sends `X-Robots-Tag: noindex`; production does not)
 - [x] Production domain: https://powerplay-game.netlify.app (Netlify free subdomain; no custom domain for v1, Emmett 2026-10-18). HTTPS is on by default on netlify.app; confirm after first deploy
-- [ ] Favicon, PWA manifest, apple-touch-icon, OG image wired from docs/design/assets/brand/
+- [x] Favicon, PWA manifest, apple-touch-icon, OG image wired from `apps/web/public/brand/`
+- [ ] Next.js: the installed 16.4.2 is flagged with a security advisory during the build. Upgrading is Emmett's call
+- [ ] Someone has listened to it: the sound is synthesized and no one has heard it yet
 - [ ] Smoke test on iOS Safari and Android Chrome at 390 px
 
 ## NHL Terms of Service: what matters for PowerPlay
