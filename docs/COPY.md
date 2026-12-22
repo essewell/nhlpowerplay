@@ -378,7 +378,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | privacy.updated | Last updated: {date} |
 | privacy.intro | There are no accounts here, and we don't ask for your email. The only thing you can send us is a leaderboard score, and only if you post one. |
 | privacy.device.title | What stays on your device |
-| privacy.device.body | The power play you're on, your past results, your streak and your settings are kept in your browser's local storage. They stay there unless you post a score. Clearing your browser data deletes them, and with them the key that lets you take a posted score down. |
+| privacy.device.body | The power play you're on, your past results, your streak and your settings are kept in your browser's local storage. They stay there unless you post a score. Clearing your browser data deletes them, and with them the key that lets you take a posted score down. Without that key we can't tell which scores are yours, so take them down first. |
 | privacy.share.title | When you share |
 | privacy.share.body | The picture and the text are made on your device and go only where you send them. |
 | privacy.board.title | When you post a score |
@@ -390,9 +390,9 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | privacy.never.title | What we don't do |
 | privacy.never.body | No ads. No tracking cookies. No selling your data, and no sharing it beyond what this page says. |
 | privacy.kids.title | Kids |
-| privacy.kids.body | PowerPlay isn't directed at children under 13 and doesn't knowingly collect their personal information. If a child has posted a name, take it down from the leaderboard or write to us. |
-| privacy.contact.title | Changes and contact |
-| privacy.contact.body | If this policy changes, the date above changes with it. Questions: {contactEmail} |
+| privacy.kids.body | PowerPlay isn't directed at children under 13 and doesn't knowingly collect their personal information. If a child has posted a name, use Take my name down on the leaderboard, on the device it was posted from. |
+| privacy.changes.title | Changes |
+| privacy.changes.body | If this policy changes, the date above changes with it. |
 
 ## Terms
 
@@ -412,10 +412,6 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | terms.item5.body | The game is provided "as is", without warranties of any kind. We aren't liable for any loss from using it. |
 | terms.item6.title | Changes. |
 | terms.item6.body | We may update the game or these terms at any time; continued use means you accept the changes. |
-| terms.item7.title | Contact: |
-| terms.item7.body | {contactEmail} |
-| site.pending.date | date to be added |
-| site.pending.email | contact email to be added |
 
 ## Page metadata
 

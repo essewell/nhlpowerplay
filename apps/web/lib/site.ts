@@ -1,27 +1,21 @@
 /**
- * Site-wide launch config. Single place for values that must be filled before launch
- * (docs/LAUNCH.md go/no-go: "Contact email set", legal pages "Last updated").
- *
- * Ownership: pure constants, no state. Never invent a value here: null means "not decided yet"
- * and the legal pages render a visible placeholder from lib/copy.ts.
+ * Site-wide launch config. Ownership: pure constants, no state.
+ * There is no contact address: Emmett chose to launch without one (2026-12-22).
  */
 
 export interface SiteConfig {
-  /** Contact address for Privacy and Terms ({contactEmail} in COPY.md). TODO(owner): set before launch. */
-  readonly contactEmail: string | null;
-  /** "Last updated" date for Privacy and Terms ({date} in COPY.md), as YYYY-MM-DD. TODO(owner): set at launch. */
-  readonly legalUpdated: string | null;
+  /** "Last updated" date for Privacy and Terms ({date} in COPY.md), as YYYY-MM-DD. Launch day; change it with either page. */
+  readonly legalUpdated: string;
   /** Public documentation link credited on About (COPY.md section 3). */
   readonly nhlApiDocsUrl: string;
 }
 
 export const SITE_CONFIG: SiteConfig = {
-  contactEmail: null,
-  legalUpdated: null,
+  legalUpdated: "2026-12-22",
   nhlApiDocsUrl: "https://github.com/Zmalski/NHL-API-Reference",
 };
 
-/** Format a YYYY-MM-DD legal date for display; null/invalid -> null so the page shows the placeholder. O(1). */
+/** Format a YYYY-MM-DD date for display; null/invalid -> null. O(1). */
 export function formatLegalDate(iso: string | null): string | null {
   if (iso === null || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
   const d = new Date(`${iso}T00:00:00Z`);

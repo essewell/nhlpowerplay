@@ -65,17 +65,18 @@ App
 Leaderboard
 - [x] Server score equals client score on 1,000 random runs of real Dailies; the public roles can do nothing (tests in CI)
 - [x] Played, posted and read back on the deploy preview's practice board
-- [ ] Hosted project PowerPlay has the migration (`supabase/README.md`), and never any other project
+- [x] Hosted project PowerPlay has the migration (`supabase/README.md`), and never any other project
 - [ ] `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (secret) set in Netlify for production, then one score posted and taken down live
 
 Content and legal
 - [ ] Privacy + Terms pages live and accurate to what v1 actually does (no analytics/ads unless the policy is updated).
-      They match the code as of 2026-12-22; the "last updated" date is still empty (`lib/site.ts`)
+      They match the code as of 2026-12-22, which is also their "last updated" date (`lib/site.ts`): change it if the launch
+      moves
 - [x] Non-affiliation notice in footer, About and Terms
 - [x] No NHL/NHLPA/team logos, crests or wordmarks anywhere (including OG images). Sweaters do use team colours: Emmett's
       decision, 2026-12-22, knowing it adds some trademark risk on a public site
 - [ ] Emmett has read the NHL terms summary below and accepted the risk, or sought advice
-- [ ] Contact email set ({contactEmail} in COPY.md; `contactEmail` in `lib/site.ts`). Until then both pages show a placeholder
+- [x] Contact email: launching without one, Emmett's decision, 2026-12-22. Players remove their own scores on the leaderboard
 
 Deploy
 - [x] Netlify site created on Emmett's personal team `essewell` (slug `ess-hobby61263`, Free): `powerplay-game`,
@@ -87,7 +88,7 @@ Deploy
       (verified: deploy-preview-1 sends `X-Robots-Tag: noindex`; production does not)
 - [x] Production domain: https://powerplay-game.netlify.app (Netlify free subdomain; no custom domain for v1, Emmett 2026-10-18). HTTPS is on by default on netlify.app; confirm after first deploy
 - [x] Favicon, PWA manifest, apple-touch-icon, OG image wired from `apps/web/public/brand/`
-- [ ] Next.js: the installed 16.4.2 is flagged with a security advisory during the build. Upgrading is Emmett's call
+- [x] Next.js 16.4.6: seven advisories cover 16.4.2 and are fixed from 16.4.5 (npm audit, 2026-12-22)
 - [ ] Someone has listened to it: the sound is synthesized and no one has heard it yet
 - [ ] Smoke test on iOS Safari and Android Chrome at 390 px
 
