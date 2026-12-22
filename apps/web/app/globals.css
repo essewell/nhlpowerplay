@@ -206,6 +206,7 @@
 
 /* A chance, standing on the ice where the call would go. */
 @utility ice-tag {
+  flex: none;
   min-width: 44px;
   padding: 4px 5px 3px;
   border: 2px solid var(--color-ink);
@@ -218,6 +219,7 @@
   font-weight: 850;
   line-height: 1;
   text-align: center;
+  white-space: nowrap;
 }
 @utility ice-tag-hot {
   background: var(--color-kick);

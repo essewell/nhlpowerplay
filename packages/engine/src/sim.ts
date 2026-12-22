@@ -756,8 +756,11 @@ function candidates(v: View): Result<Call[]> {
   const ph = v.s.phase;
   switch (ph.kind) {
     case "ended": return err("run has ended");
-    case "faceoff":
-      return ok(v.s.ppSpots.flatMap((x) => FACEOFF_TARGETS.map((target): Call => ({ type: "faceoff", takerId: x.id, target }))));
+    case "faceoff": {
+      const takers = v.s.ppSpots.filter((x) => v.input.pp.skaters.find((k) => k.id === x.id)?.takesDraws !== false);
+      return ok((takers.length > 0 ? takers : v.s.ppSpots)
+        .flatMap((x) => FACEOFF_TARGETS.map((target): Call => ({ type: "faceoff", takerId: x.id, target }))));
+    }
     case "zone_entry":
       return ok(ENTRY_METHODS.flatMap((method) => ENTRY_LANES.map((lane): Call =>
         ({ type: "zone_entry", method, lane, formation: v.s.formation }))));

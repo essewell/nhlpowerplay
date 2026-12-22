@@ -387,9 +387,9 @@ function Scoreboard({ at, ppRef, periodRef }: { at: RunSnapshot; ppRef: React.Re
       </p>
       <p className={cx("m-0 flex shrink-0 items-baseline gap-2 rounded-part px-2", pp <= TENSE_S && pp > 0 && "bg-kick text-ink")}>
         <span ref={ppRef} role="timer" className="type-wide tnum text-[30px]" aria-label={fillCopy("bench.clock.pp.aria", { clock: formatClock(pp) })}>{formatClock(pp)}</span>
-        <span className="hidden text-[14px] font-medium sm:inline" aria-hidden="true">{fillCopy("bench.clock.pp")}</span>
+        <span className="hidden text-[14px] font-medium lg:inline" aria-hidden="true">{fillCopy("bench.clock.pp")}</span>
       </p>
-      <p className="tnum m-0 min-w-0 grow text-right text-[14px] font-medium leading-tight text-ice-shade">
+      <p className="tnum m-0 grow whitespace-nowrap text-right text-[14px] font-medium leading-tight text-ice-shade">
         <span ref={periodRef}>{formatClock(periodLeft(at))}</span>
         <span className="block">{periodWords(clock.period)}</span>
       </p>

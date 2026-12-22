@@ -173,6 +173,14 @@ test("initRun: seed 0 and max uint32 are valid", () => {
 });
 
 // ================================================================== legalCalls
+test("legalCalls: a defenceman is not sent in for the draw, unless there is nobody else", () => {
+  const input = fiveOnFour();
+  const with_ = (takesDraws: (i: number) => boolean) => ({ ...input, pp: { skaters: input.pp.skaters.map((s, i) => ({ ...s, takesDraws: takesDraws(i) })) } });
+  const takers = (i: typeof input) => new Set(val(legalCalls(val(initRun(i)), i)).map((o) => (o.call.type === "faceoff" ? o.call.takerId : -1)));
+  assert.deepEqual([...takers(with_((i) => i !== 0))].sort(), input.pp.skaters.slice(1).map((s) => s.id).sort());
+  assert.equal(takers(with_(() => false)).size, input.pp.skaters.length);
+});
+
 test("legalCalls: faceoff phase offers every PP skater x 3 targets with log5 odds", () => {
   const input = fiveOnFour();
   const s = val(initRun(input));

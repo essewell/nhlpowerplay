@@ -73,6 +73,8 @@ export interface PpSkater extends Skater {
    * man stands in front. Absent on every skater = spots are filled in input order (tests, older inputs).
    */
   fit?: Record<PpRole, number>;
+  /** false = he is never sent in for a faceoff (defencemen). Absent = he can be. */
+  takesDraws?: boolean;
 }
 /** Jobs on a power play; formation.ts maps every spot to one. */
 export type PpRole = "point" | "flank" | "bumper" | "net";

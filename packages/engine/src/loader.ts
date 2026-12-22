@@ -283,6 +283,7 @@ export function loadScenario(sc: Scenario, ratings: RatingTables | RatingIndexes
       accuracy: shot?.accuracy ?? accuracyDefault.value,
       shootsLeft: true,
       faceoffWinRate: fo?.win_rate ?? FACEOFF.PRIOR_RATE,
+      takesDraws: p.pos !== "D",
       fit: roleFit(p.pos, playmakingMult, finishingMult, closeness(R.shooter.get(keyOf(p.id, SCOPE_ALL)), leagueQuality)),
     });
   }
