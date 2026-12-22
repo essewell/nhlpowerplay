@@ -54,7 +54,7 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
             data-pick={it.id}
             disabled={disabled}
             onClick={() => onPatch(it.patch)}
-            className={cx("pick", FOCUS_RING, it.on && "pick-on")}
+            className={cx("pick", FOCUS_RING, it.on && "pick-on", items.length > 4 && "px-0.5 text-[13px]")}
           >
             <span className="block w-full truncate">{it.label}</span>
             {it.p === null ? null : <span className="tnum block text-[13px] font-medium leading-none">{chance(it.p)}</span>}
@@ -65,7 +65,7 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
   );
 }
 
-export function Dock({ board, setup, counts, title, read, hot, disabled, onPick, onHot, onSetup }: {
+export function Dock({ board, setup, counts, title, read, hot, disabled, onPick, onHot, onSetup, children }: {
   board: Board;
   setup: Setup;
   counts: Record<Mode4, number>;
@@ -76,6 +76,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
   onPick: (c: Choice) => void;
   onHot: (key: string | null) => void;
   onSetup: (patch: Partial<Setup>) => void;
+  children?: React.ReactNode;
 }) {
   const wide = board.choices.length % 2 === 1;
   return (
@@ -110,6 +111,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
         </div>
       )}
       <p className="m-0 text-[13px] leading-tight text-steel">{board.meaning}</p>
+      {children}
     </div>
   );
 }

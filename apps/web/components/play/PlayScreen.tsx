@@ -38,6 +38,8 @@ const GLIDE_MS = 380;
 /** Seconds left on the power play from which the building gets nervous. */
 const TENSE_S = 15;
 const MINOR_S = 120;
+/** Past calls listed beside the rink. */
+const MADE_SHOWN = 6;
 
 const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_380px] side:grid-rows-[auto_minmax(0,1fr)]";
 const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
@@ -112,6 +114,8 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const [playing, setPlaying] = useState(false);
   const [boardAt, setBoardAt] = useState(snapshot);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** Calls made since the page opened, newest first. */
+  const [made, setMade] = useState<readonly Outcome[]>([]);
   const [setup, setSetup] = useState<Setup>(FRESH_SETUP);
   const [hot, setHot] = useState<string | null>(null);
   const [gliding, setGliding] = useState(false);
@@ -198,16 +202,18 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     onResult.current = () => { setOutcome((o) => (o === null ? o : { ...o, shown: true })); setBoardAt(snapshot); };
     setPlaying(true);
     setHot(null);
-    setOutcome({
+    const next: Outcome = {
       call: callWords(call, { ...plain, detail: false }), review, shown: false,
       better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, { ...plain, detail: samePlan(better, call) }), pts: ptsText(review.lossPts) }),
       narration: from < 0 ? null : narrate(snapshot.state.log, from, ctx),
-    });
+    };
+    setOutcome(next);
     const s = sound();
     if (review !== null) s.play(`grade${review.grade.charAt(0).toUpperCase()}${review.grade.slice(1)}` as "gradeBest", { delayS: 0.12 });
     void p.play(choreograph(prev.state, snapshot.state, events, { ...numbersOf(snapshot), aiming: aiming.current })).then(() => {
       if (player.current !== p) return;
       clocks.current = null;
+      setMade((m) => [next, ...m]);
       setReplay(false);
       if (snapshot.machineState === "ended") { setShown(snapshot); setBoardAt(snapshot); setPlaying(false); }
       else settle(snapshot);
@@ -327,7 +333,9 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
           : ended ? <Ending snapshot={shown} outcome={outcome} mode={mode} />
             : board !== null ? (
               <Dock board={board} setup={setup} counts={counts} title={title} read={resumed ? t("pause.resume.banner") : benchRead(shown)} hot={hot} disabled={snapshot.busy}
-                onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }} />
+                onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }}>
+                <Made calls={made} />
+              </Dock>
             ) : outcome !== null ? <Report outcome={outcome} onSkip={() => player.current?.skip()} /> : null}
       </section>
       <div className="sr-only" role="status" aria-live="polite">{spoken(outcome, board !== null ? `${title}. ${benchRead(shown)}` : "")}</div>
@@ -406,6 +414,24 @@ function Last({ outcome: o }: { outcome: Outcome }) {
         {o.review === null ? null : <GradeMark grade={o.review.grade} size={18} showWord={false} />}
         <span className="truncate">{line}</span>
       </p>
+    </div>
+  );
+}
+
+/** Beside the rink there is room for the calls so far. */
+function Made({ calls }: { calls: readonly Outcome[] }) {
+  if (calls.length === 0) return null;
+  return (
+    <div className="mt-4 hidden border-t-2 border-ink pt-4 lg:block">
+      <h3 className="m-0 mb-2 text-[13px] font-medium text-steel">{fillCopy("bench.made")}</h3>
+      <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {calls.slice(0, MADE_SHOWN).map((o, i) => (
+          <li key={calls.length - i} className="grid grid-cols-[22px_1fr] gap-x-2 leading-snug">
+            {o.review === null ? <span /> : <GradeMark grade={o.review.grade} size={20} showWord={false} />}
+            <span className="min-w-0"><span className="block truncate font-semibold">{o.call}</span><span className="block truncate text-[14px] text-ice-shade">{o.narration?.lines[o.narration.lines.length - 1]?.text}</span></span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

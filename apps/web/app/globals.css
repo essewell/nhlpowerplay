@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
 /* Room for the bench beside the rink: desktops, and phones held sideways. */
-@custom-variant side (@media (min-width: 1024px), (orientation: landscape) and (max-height: 540px));
+@custom-variant side {
+  @media (min-width: 1024px), (orientation: landscape) and (max-height: 540px) { @slot; }
+}
 
 /*
  * The rink's own paint, mirrored from lib/stage/paint.ts and lib/share/grade-art.ts (docs/DIRECTION.md).

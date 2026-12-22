@@ -53,6 +53,7 @@ export const PLAY_COPY = {
   "bench.read.entry.left": "They're shading the left, where you set up last.",
   "bench.read.entry.right": "They're shading the right, where you set up last.",
   "bench.cut": "The clock runs out on this one",
+  "bench.made": "Your calls so far",
   "bench.none": "Nothing on from here.",
   "bench.better": "Better: {call}. {pts} more goals in 100 tries.",
   "bench.choice.aria": "{call}, {pct} percent",
