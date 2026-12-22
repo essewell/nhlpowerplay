@@ -50,6 +50,12 @@ BOXSCORE_PATH = "/v1/gamecenter/{game_id}/boxscore"
 SCORE_BY_DATE_PATH = "/v1/score/{date}"
 SHIFTS_PATH = "/en/shiftcharts?cayenneExp=gameId={game_id}"
 GAMES_BY_SEASON_PATH = "/en/game?cayenneExp=season={season}%20and%20gameType={game_type}"
+# The listing above answers HTTP 400 "Invalid filter" (seen 2026-12-22); playoffs fall back to the bracket.
+PLAYOFF_CAROUSEL_PATH = "/v1/playoff-series/carousel/{season}/"
+PLAYOFF_SERIES_PATH = "/v1/schedule/playoff-series/{season}/{letter}"
+PLAYED_GAME_STATES = frozenset({"OFF", "FINAL"})
+# The 2019-20 bubble's seeding round robin belongs to no series, so the bracket omits it.
+PLAYOFF_ROUND_ROBIN_IDS = {"20192020": tuple(2019030000 + n for n in (*range(1, 7), *range(11, 17)))}
 
 # ---------------------------------------------------------------------------
 # HTTP behaviour
