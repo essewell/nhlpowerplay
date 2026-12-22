@@ -188,7 +188,7 @@ test("endingScene: the lamp is lit only when you scored", async () => {
   assert.equal(f.depth(), 0);
 });
 
-test("paintCard: says the number, the result, the situation and the percentile, and no team colours or names", () => {
+test("paintCard: says the number, the result, the situation and the percentile, and no team names", () => {
   const f = fakeCtx();
   const scene = posterScene(null);
   paintCard(f.ctx, { scene, number: 12, headline: "Tied 3-3 in overtime", result: "Goal", grades: ["best", "miss"], percentile: 78 }, "Archivo");

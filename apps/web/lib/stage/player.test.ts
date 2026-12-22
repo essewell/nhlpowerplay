@@ -5,10 +5,11 @@ import type { RunState } from "@powerplay/engine/sim-types.ts";
 import { applyCall } from "@powerplay/engine/sim.ts";
 import { pauses } from "../testing/pauses.ts";
 import { choreograph, stillScene, type ChoreoOpts, type Timeline } from "./choreo.ts";
+import { PLAIN } from "./kits.ts";
 import { StagePlayer } from "./player.ts";
 
 const FRAME_MS = 16;
-const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true };
+const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
 const real = new Map<string, unknown>();
 let queue: FrameRequestCallback[] = [];
 let now = 0;

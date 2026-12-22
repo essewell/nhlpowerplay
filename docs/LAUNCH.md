@@ -50,7 +50,8 @@ Content and legal
 - [ ] Privacy + Terms pages live and accurate to what v1 actually does (no analytics/ads unless the policy is updated).
       They match the code as of 2026-12-22; the "last updated" date is still empty (`lib/site.ts`)
 - [x] Non-affiliation notice in footer, About and Terms
-- [x] No NHL/NHLPA/team logos, crests or team colour schemes anywhere (including OG images)
+- [x] No NHL/NHLPA/team logos, crests or wordmarks anywhere (including OG images). Sweaters do use team colours: Emmett's
+      decision, 2026-12-22, knowing it adds some trademark risk on a public site
 - [ ] Emmett has read the NHL terms summary below and accepted the risk, or sought advice
 - [ ] Contact email set ({contactEmail} in COPY.md; `contactEmail` in `lib/site.ts`). Until then both pages show a placeholder
 

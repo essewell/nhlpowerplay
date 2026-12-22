@@ -1,7 +1,7 @@
 /**
  * The rink's own paint: ice, blue line, red line and the yellow kickplate. Every colour in the game comes
  * from here (globals.css mirrors the UI ones; test/tokens.test.ts keeps them equal).
- * You are always the yellow set and the kill is always the blue set, whatever the real teams were.
+ * `you` and `kill` are the plain set, for a table with no game on it; real games are dressed by kits.ts.
  */
 export const PAINT = {
   room: "#122C86",        // the room the table sits in: page ground

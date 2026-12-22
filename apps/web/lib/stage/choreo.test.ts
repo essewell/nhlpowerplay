@@ -9,9 +9,10 @@ import { mulberry32 } from "@powerplay/engine/modes.ts";
 import { applyCall, initRun, legalCalls } from "@powerplay/engine/sim.ts";
 import type { RunState } from "@powerplay/engine/sim-types.ts";
 import { choreograph, stillScene, type ChoreoOpts } from "./choreo.ts";
+import { PLAIN } from "./kits.ts";
 import { cameraFor } from "./stations.ts";
 
-const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true };
+const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
 const STEP_MS = 8;
 const MAX_MAN_FT = 4.2;
 const MAX_PUCK_FT = 7;

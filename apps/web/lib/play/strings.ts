@@ -63,7 +63,7 @@ export const PLAY_COPY = {
   "bench.results": "See how you called it",
   "bench.clock.pp": "left on the power play",
   "bench.clock.pp.aria": "{clock} left on the power play",
-  "bench.stage.aria": "The rink. Your men are yellow, the kill is blue, the net is at the top.",
+  "bench.stage.aria": "The rink. Your men stand on yellow pegs, theirs on dark ones. The net is at the top.",
   "play.sheet.aria": "Your call",
   // Formations (lib/play/formations.ts).
   "formation.umbrella": "Umbrella",

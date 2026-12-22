@@ -5,12 +5,15 @@
  */
 import { depthOf, makeView, type Camera, type View, type Viewport } from "./camera.ts";
 import { drawGoalie, drawMan, drawShadow, WOOD, type TinGoalie, type TinMan } from "./figure-art.ts";
+import { PLAIN, type Kits } from "./kits.ts";
 import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
 
 export interface SceneMan extends TinMan { id: number }
 export interface Scene {
+  /** What each side is wearing. */
+  kits: Kits;
   men: SceneMan[];
   goalie: TinGoalie;
   /** null while it is in someone's glove or out of play. */
@@ -43,7 +46,7 @@ export const CAMERAS = {
 } as const satisfies Record<string, Camera>;
 
 export const EMPTY_SCENE: Omit<Scene, "men" | "goalie" | "puck"> = {
-  lamp: 0, house: 0, cheer: 0, cheerPhase: 0, bulge: { amount: 0, y: 0, z: 2 }, hush: 0, spot: { x: 60, y: 0 },
+  kits: PLAIN, lamp: 0, house: 0, cheer: 0, cheerPhase: 0, bulge: { amount: 0, y: 0, z: 2 }, hush: 0, spot: { x: 60, y: 0 },
 };
 
 /** A man this close to the line from the shooter to the net is a screen worth seeing, this solid. */
@@ -113,8 +116,8 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   const men = scene.men.filter((m) => shown(m) > 0.02);
   const paint = (m: SceneMan, f: (on: Ctx) => void): void => { const a = shown(m); if (a >= 1) f(ctx); else seeThrough(ctx, a, boxOf(view, m), f); };
   for (const m of men) paint(m, (on) => drawShadow(on, view, m.x, m.y, m.z ?? 0));
-  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m)) }));
-  items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie) });
+  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m, scene.kits[m.kit])) }));
+  items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie, scene.kits.kill) });
   const me = aim > 0 ? shooterOf(scene, from) : undefined;
   const mine = me !== undefined && scene.puck !== null && onStick(scene.puck, from);
   const puck = mine ? null : scene.puck;

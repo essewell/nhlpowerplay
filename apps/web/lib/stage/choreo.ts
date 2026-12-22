@@ -12,6 +12,7 @@ import type { Vec2 } from "@powerplay/engine/likelihood.ts";
 import type { RunEvent, RunState } from "@powerplay/engine/sim-types.ts";
 import type { Cue as CueId, PlayOptions as PlayOpts } from "../sound/index.ts";
 import type { TinMan } from "./figure-art.ts";
+import type { Kits } from "./kits.ts";
 import { bladeAt, bladeLeft, GOALIE_X, layoutOf, spotFeet, type Layout } from "./layout.ts";
 import { GOAL } from "./net-art.ts";
 import type { Scene, SceneMan } from "./scene.ts";
@@ -73,6 +74,7 @@ export interface ChoreoOpts {
   /** Jersey number (or initial) printed on each of your men. */
   numberOf: (id: number) => string;
   gloveRight: boolean;
+  kits: Kits;
   /** The camera is already behind the shooter (he was picking a target). */
   aiming?: boolean;
 }
@@ -218,7 +220,7 @@ class Director {
         const head = trail[trail.length - 1], tail = trail[0];
         const moving = head !== undefined && tail !== undefined && Math.hypot(head[0] - tail[0], head[1] - tail[1]) > 5;
         return {
-          men: [...them, ...you],
+          kits: o.kits, men: [...them, ...you],
           goalie: { x: g.x, y: g.y, turn: g.turn, gloveRight: o.gloveRight, reach: g.reach, drop: g.drop, high: g.high },
           puck: p.on < 0.5 ? null : moving ? { x: p.x, y: p.y, z: p.z, trail } : { x: p.x, y: p.y, z: p.z },
           lamp: l.lamp, house: l.house, cheer: l.cheer, cheerPhase: T / 1000,

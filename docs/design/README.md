@@ -24,7 +24,8 @@ Every name was then checked on a contact sheet. Not included: `og-sample.svg` (t
 design session later exports the asset folder directly, that export replaces these files.
 
 ## Rules
-- No NHL, NHLPA or team logos, wordmarks, crests or team colour schemes. Teams appear only as 3-letter abbreviations.
+- No NHL, NHLPA or team logos, wordmarks or crests. Teams appear as 3-letter abbreviations and, since 2026-12-22 (Emmett's
+  decision), in their own colours on the sweaters.
 - Grade marks are these SVG icons, never emoji, always shown with their colour and their word.
 - All copy comes from `docs/COPY.md`. Names, scores and times in the canvas are placeholders or samples from
   `data-pipeline/data/curated_moments.json`. In the app they come from the data, never from the canvas.

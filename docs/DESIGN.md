@@ -38,11 +38,12 @@ very few panels.
 - **Text pages**: title on the boards, one column, no cards.
 
 ## Marks
-- The peg: the yellow base every man stands on. It is the O in the wordmark, the favicon and the percentile marker.
+- The peg: the yellow base your men stand on; the kill stands on dark ones. It is the O in the wordmark, the favicon and the percentile marker.
 - Wordmark: jersey block letters from `lib/share/wordmark.ts` (`<Wordmark>`, `paintWordmark`, `public/brand/wordmark.svg`).
 - App icon: your man from behind, number 5. `public/brand/app-mark.svg`, and `app-mark-maskable.svg` with safe margins.
 - Grades: enamel pins with a tick, a dot, a triangle or a cross, always with the word (`<GradeMark>`, `paintGrade`).
-- No team logos or team colours anywhere, share card included.
+- Sweaters: each side wears its team's colours for the season shown, home in colour and road in white (`lib/stage/kits.ts`).
+  Never a logo, crest or wordmark, share card included. The peg, not the sweater, says which side is yours.
 
 ## Stills
 `lib/share/scenes.ts` builds and paints every still (poster, ending, film) from `lib/stage`; `<RinkCanvas paint>` shows

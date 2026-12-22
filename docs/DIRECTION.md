@@ -30,7 +30,9 @@ as charming and true, where fake-realistic skating would read as cheap.
 The rink's own paint: ice white, blue-line cobalt, red-line red, kickplate yellow. Page ground is cobalt `room #122C86`,
 never near-black. Panels are flat enamel (`roomLit`, `roomDeep`) with a 2 px `ink #0A1238` keyline like the tin parts.
 No gradients on UI, no soft card shadows, no glass. Shadows are hard and offset (a tin part sitting on another).
-You are always yellow, the kill is always blue, whatever the real teams wore.
+Both sides wear their own team's colours for that season (Emmett's decision, 2026-12-22; before that you were always
+yellow and the kill always blue). Home in colour, road in white, so any two teams stay easy to tell apart. Your men stand
+on yellow pegs, theirs on dark ones. `lib/stage/kits.ts`
 Grades: best `#1FA971` tick, close `#FFC61A` dot, costly `#F07A24` triangle, miss `#D3202E` cross. Always icon + word.
 
 ## Type

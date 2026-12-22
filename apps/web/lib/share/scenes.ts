@@ -14,6 +14,7 @@ import type { PauseStill, RunSnapshot, ScenarioView } from "../contracts.ts";
 import { DEFAULT_FORMATION } from "../play/formations.ts";
 import { makeView, project, type Camera, type View, type Viewport } from "../stage/camera.ts";
 import { stillScene, type StageState } from "../stage/choreo.ts";
+import { kitsFor } from "../stage/kits.ts";
 import { GOALIE_X, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
 import type { Ctx } from "../stage/paint.ts";
@@ -65,6 +66,7 @@ export const numberText = (n: number | null): string => (n === null ? "" : Strin
 const poser = (run: Roster | null) => ({
   numberOf: (id: number): string => numberText(run?.scenario.players[id]?.number ?? null),
   gloveRight: run?.input.pk.goalie.catchesLeft ?? true,
+  kits: kitsFor(run?.scenario ?? null),
 });
 
 const BLANK_IDS = [1, 2, 3, 4, 5];

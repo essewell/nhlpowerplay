@@ -19,6 +19,9 @@ export type Mode = "daily" | "endless";
 export interface ScenarioView {
   id: string;
   teams: { pp: string; pk: string };                    // abbreviations from the export
+  /** The season's first year (2024 = 2024-25) and which side was at home: what they wear. Optional so hand-built views keep compiling; without them both sides wear the plain set. */
+  season?: number;
+  home?: "pp" | "pk";
   score: { pp: number; pk: number };
   period: number;
   clockElapsedS: number;

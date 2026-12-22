@@ -24,8 +24,9 @@ import { useRun } from "../../lib/run/use-run.ts";
 import { sound } from "../../lib/sound/index.ts";
 import { makeView, type Viewport } from "../../lib/stage/camera.ts";
 import { choreograph, stationFor, stillScene, type ChoreoOpts } from "../../lib/stage/choreo.ts";
+import { kitsFor, type Coat } from "../../lib/stage/kits.ts";
 import { GOALIE_X, layoutOf } from "../../lib/stage/layout.ts";
-import type { Ctx } from "../../lib/stage/paint.ts";
+import { PAINT, type Ctx } from "../../lib/stage/paint.ts";
 import type { StagePlayer } from "../../lib/stage/player.ts";
 import { EMPTY_SCENE, paintScene } from "../../lib/stage/scene.ts";
 import { cameraFor, type Station } from "../../lib/stage/stations.ts";
@@ -53,6 +54,7 @@ interface Outcome { call: string; review: CallReview | null; better: string | nu
 const numbersOf = (s: RunSnapshot): ChoreoOpts => ({
   numberOf: (id) => String(s.scenario.players[id]?.number ?? ""),
   gloveRight: s.input.pk.goalie.catchesLeft,
+  kits: kitsFor(s.scenario),
 });
 const restingStation = (s: RunSnapshot): Station => {
   const l = layoutOf(s.state);
@@ -373,9 +375,20 @@ function spoken(o: Outcome | null, next: string): string {
   return `${grade}${o.better === null ? "" : `${o.better} `}${(o.narration?.lines ?? []).map((l) => `${l.text}.`).join(" ")} ${next}`.trim();
 }
 
+/** Which sweater goes with which name. */
+function Sweater({ coat }: { coat: Coat }) {
+  return (
+    <svg width="20" height="17" viewBox="0 0 20 17" className="mr-1.5 inline-block align-[-2px]" aria-hidden="true" stroke={PAINT.board} strokeLinejoin="round">
+      <path d="M6 1h8l5 4.500-2.500 4-2-1.200V16h-9V8.300l-2 1.200L1 5.500z" fill={coat.base} strokeWidth="1.400" />
+      <path d="M5.500 12.500h9" stroke={coat.trim} strokeWidth="2.600" />
+    </svg>
+  );
+}
+
 /** Teams and score, the power-play clock, the game clock. The clocks run while a call plays out (written by the stage). */
 function Scoreboard({ at, pp, ppRef, periodRef }: { at: RunSnapshot; pp: number; ppRef: React.RefObject<HTMLSpanElement | null>; periodRef: React.RefObject<HTMLSpanElement | null> }) {
   const { teams } = at.scenario;
+  const kits = kitsFor(at.scenario);
   const { score, clock } = at.state;
   const [muted, setMuted] = useState(false);
   // Read after mount: the server has no idea.
@@ -387,8 +400,8 @@ function Scoreboard({ at, pp, ppRef, periodRef }: { at: RunSnapshot; pp: number;
         <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg>
       </Link>
       <p className="tnum m-0 flex min-w-0 grow flex-wrap items-baseline gap-x-3 text-[17px] font-bold leading-tight">
-        <span className="whitespace-nowrap text-kick">{teams.pp} {score.pp}</span>
-        <span className="whitespace-nowrap">{teams.pk} {score.pk}</span>
+        <span className="whitespace-nowrap text-kick"><Sweater coat={kits.you} />{teams.pp} {score.pp}</span>
+        <span className="whitespace-nowrap"><Sweater coat={kits.kill} />{teams.pk} {score.pk}</span>
       </p>
       <p className={cx("m-0 flex shrink-0 items-baseline gap-2 rounded-part px-2", pp <= TENSE_S && pp > 0 && "bg-kick text-ink")}>
         <span ref={ppRef} role="timer" className="type-wide tnum text-[30px]" aria-label={fillCopy("bench.clock.pp.aria", { clock: formatClock(pp) })}>{formatClock(pp)}</span>

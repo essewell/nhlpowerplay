@@ -6,6 +6,7 @@
  */
 import { project, type View } from "./camera.ts";
 import { fillDigits } from "./digits.ts";
+import type { Coat } from "./kits.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 
 export type Kit = "you" | "kill";
@@ -35,12 +36,6 @@ export const WOOD = "#E9B872";
 const GOALIE_FT = 10.5;
 const EDGE = 0.16; // a sheet of tin never quite vanishes edge-on
 
-interface Coat { base: string; deep: string; trim: string; pants: string; sock: string }
-const KIT: Record<Kit, Coat> = {
-  you: { base: PAINT.you, deep: PAINT.youDeep, trim: PAINT.youTrim, pants: PAINT.ink, sock: PAINT.you },
-  kill: { base: PAINT.kill, deep: PAINT.killDeep, trim: PAINT.killTrim, pants: PAINT.killDeep, sock: PAINT.kill },
-};
-
 type Pt = readonly [number, number];
 function poly(ctx: Ctx, pts: readonly Pt[]): void {
   ctx.beginPath();
@@ -67,7 +62,7 @@ function leg(ctx: Ctx, k: Coat, s: 1 | -1, spread: number): void {
   inked(ctx, k.sock);
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = k.trim;
+  ctx.fillStyle = k.sockStripe;
   ctx.fillRect(-40, -27, 80, 3.4);
   ctx.fillRect(-40, -21, 80, 3.4);
   ctx.restore();
@@ -136,8 +131,8 @@ function pants(ctx: Ctx, k: Coat): void {
 function helmetBack(ctx: Ctx, k: Coat): void {
   ctx.beginPath();
   ctx.moveTo(-9.5, -89); ctx.bezierCurveTo(-12.5, -108, 12.5, -108, 9.5, -89); ctx.quadraticCurveTo(0, -85.5, -9.5, -89); ctx.closePath();
-  inked(ctx, k.trim);
-  ctx.strokeStyle = k.base; ctx.lineWidth = 2;
+  inked(ctx, k.helmet);
+  ctx.strokeStyle = k.helmet === k.trim ? k.base : k.trim; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(-3.4, -102); ctx.lineTo(-3, -90); ctx.moveTo(3.4, -102); ctx.lineTo(3, -90); ctx.stroke();
 }
 
@@ -149,12 +144,11 @@ function headFront(ctx: Ctx, k: Coat): void {
   ctx.fillRect(-2.6, -89.6, 5.2, 1.5);
   ctx.beginPath();
   ctx.moveTo(-9.6, -95); ctx.bezierCurveTo(-12, -109, 12, -109, 9.6, -95); ctx.lineTo(7, -98.6); ctx.lineTo(-7, -98.6); ctx.closePath();
-  inked(ctx, k.trim);
+  inked(ctx, k.helmet);
 }
 
 /** Printed back: what you see of your own bench. */
-function manBack(ctx: Ctx, m: TinMan): void {
-  const k = KIT[m.kit];
+function manBack(ctx: Ctx, m: TinMan, k: Coat): void {
   const s: 1 | -1 = m.left ? -1 : 1;
   const swing = m.swing ?? 0;
   stick(ctx, s, swing, s * 14, -48);
@@ -162,15 +156,14 @@ function manBack(ctx: Ctx, m: TinMan): void {
   pants(ctx, k);
   torso(ctx, k);
   arm(ctx, k, s, s * 25, -44); arm(ctx, k, s === 1 ? -1 : 1, -s * 20, -50);
-  glove(ctx, s * 24, -42, k.trim); glove(ctx, -s * 18, -49, k.trim);
+  glove(ctx, s * 24, -42, k.pants); glove(ctx, -s * 18, -49, k.pants);
   helmetBack(ctx, k);
-  ctx.fillStyle = m.kit === "you" ? PAINT.ink : PAINT.board;
+  ctx.fillStyle = k.number;
   fillDigits(ctx, m.number, 0, -66, 21);
 }
 
 /** Printed front: the kill coming at you. A chevron on the chest, no number, no crest. */
-function manFront(ctx: Ctx, m: TinMan): void {
-  const k = KIT[m.kit];
+function manFront(ctx: Ctx, m: TinMan, k: Coat): void {
   const s: 1 | -1 = m.left ? 1 : -1;
   leg(ctx, k, -1, 3); leg(ctx, k, 1, 3);
   pants(ctx, k);
@@ -181,7 +174,7 @@ function manFront(ctx: Ctx, m: TinMan): void {
   headFront(ctx, k);
   stick(ctx, s, m.swing ?? 0, s * 12, -46);
   arm(ctx, k, s, s * 21, -41); arm(ctx, k, s === 1 ? -1 : 1, -s * 6, -58);
-  glove(ctx, s * 20, -39, k.trim); glove(ctx, -s * 3, -61, k.trim);
+  glove(ctx, s * 20, -39, k.pants); glove(ctx, -s * 3, -61, k.pants);
 }
 
 /** Stand a sheet up at (x, y): returns false when it is off-camera or edge-thin. Transform: art units -> pixels. */
@@ -214,7 +207,7 @@ export function drawShadow(ctx: Ctx, v: View, x: number, y: number, z = 0, wide 
   ctx.restore();
 }
 
-/** The peg base every man slides on. */
+/** The peg base every man slides on. Whatever the sweaters, yours stand on yellow and theirs on dark. */
 function drawPeg(ctx: Ctx, v: View, x: number, y: number, kit: Kit): void {
   const p = project(v, x, y, 0.15);
   const q = project(v, x + 5, y, 0.15);
@@ -222,33 +215,32 @@ function drawPeg(ctx: Ctx, v: View, x: number, y: number, kit: Kit): void {
   ctx.beginPath(); ctx.ellipse(p.x, p.y, p.s * 2.15, ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = PAINT.ink; ctx.fill();
   ctx.beginPath(); ctx.ellipse(p.x, p.y - Math.max(0.6, p.s * 0.16), p.s * 1.7, ry * 0.78, 0, 0, Math.PI * 2);
-  ctx.fillStyle = kit === "you" ? PAINT.kick : PAINT.killDeep; ctx.fill();
+  ctx.fillStyle = kit === "you" ? PAINT.kick : PAINT.casing; ctx.fill();
 }
 
-export function drawMan(ctx: Ctx, v: View, m: TinMan): void {
+export function drawMan(ctx: Ctx, v: View, m: TinMan, k: Coat): void {
   const z = m.z ?? 0;
   // Reflection in the ice: the same sheet, upside down and faint.
   ctx.save();
   ctx.globalAlpha *= 0.13;
   stand(ctx, v, m.x, m.y, -z, m.turn, m.lean ?? 0, -MAN_FT * 0.72);
-  ((Math.cos(m.turn) >= 0) === (m.kit === "you") ? manBack : manFront)(ctx, m);
+  ((Math.cos(m.turn) >= 0) === (m.kit === "you") ? manBack : manFront)(ctx, m, k);
   ctx.restore();
   drawPeg(ctx, v, m.x, m.y, m.kit);
   ctx.save();
   ctx.lineJoin = "round";
   stand(ctx, v, m.x, m.y, z + 0.35, m.turn, m.lean ?? 0, MAN_FT);
-  ((Math.cos(m.turn) >= 0) === (m.kit === "you") ? manBack : manFront)(ctx, m);
+  ((Math.cos(m.turn) >= 0) === (m.kit === "you") ? manBack : manFront)(ctx, m, k);
   ctx.restore();
 }
 
-export function drawGoalie(ctx: Ctx, v: View, g: TinGoalie): void {
+export function drawGoalie(ctx: Ctx, v: View, g: TinGoalie, k: Coat): void {
   const drop = g.drop ?? 0, reach = g.reach ?? 0, high = g.high ?? 0;
   drawShadow(ctx, v, g.x, g.y, 0, 1.25);
   drawPeg(ctx, v, g.x, g.y, "kill");
   ctx.save();
   ctx.lineJoin = "round";
   stand(ctx, v, g.x, g.y, 0.3, g.turn, reach * 0.22, GOALIE_FT);
-  const k = KIT.kill;
   const s: 1 | -1 = g.gloveRight ? 1 : -1;
   const dy = drop * 14;
   // Pads: two big white slabs, splaying as he drops.
@@ -258,7 +250,7 @@ export function drawGoalie(ctx: Ctx, v: View, g: TinGoalie): void {
     ctx.rotate(-side * (0.08 + drop * 0.95));
     ctx.beginPath(); ctx.roundRect(-11, 0, 22, 42, 6);
     inked(ctx, PAINT.board, 2.4);
-    ctx.fillStyle = PAINT.kill; ctx.fillRect(-9.5, 7, 19, 5); ctx.fillRect(-9.5, 27, 19, 5);
+    ctx.fillStyle = k.mark; ctx.fillRect(-9.5, 7, 19, 5); ctx.fillRect(-9.5, 27, 19, 5);
     ctx.restore();
   }
   ctx.save();

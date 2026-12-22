@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { GRADE_FACE } from "../lib/share/grade-art.ts";
 import { THEME_COLOR } from "../lib/site.ts";
 import { PAINT } from "../lib/stage/paint.ts";
-import { compareTokens, contrast, kebab, paintTokens, parseCssColors } from "./design-tokens.ts";
+import { contrast } from "../lib/stage/colour.ts";
+import { compareTokens, kebab, paintTokens, parseCssColors } from "./design-tokens.ts";
 
 const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
 const colors = parseCssColors(css);

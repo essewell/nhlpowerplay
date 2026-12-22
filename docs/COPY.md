@@ -274,7 +274,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | --- | --- |
 | how.title | How it works |
 | how.start.title | You get a real power play |
-| how.start.body | The teams, the score, the clock and the men on the ice are the ones from the game. Yours are always in yellow, the kill is always in blue. |
+| how.start.body | The teams, the score, the clock and the men on the ice are the ones from the game. The home team wears its colour, the road team wears white. Yours are the men on yellow pegs. |
 | how.call.title | The puck stops, you call it |
 | how.call.body | Each time it reaches one of your men the game waits for you. Pass, skate, shoot or run a set play. Draws and zone entries are yours too. Every option shows its chance first, and a chance is all it is. |
 | how.end.title | Until the penalty is over |
