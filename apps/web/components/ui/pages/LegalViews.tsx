@@ -20,9 +20,9 @@ function legalSlots(): Record<string, ReactNode> {
   };
 }
 
-const PRIVACY = ["device", "share", "host", "never", "kids", "contact"] as const;
+const PRIVACY = ["device", "share", "board", "connection", "host", "never", "kids", "contact"] as const;
 
-/** Privacy. Accurate only while there are no accounts, backend, analytics or ads. */
+/** Privacy. Accurate only while there are no accounts, analytics or ads, and the leaderboard keeps what supabase/migrations says. */
 export function PrivacyView() {
   const slots = legalSlots();
   return (
@@ -32,7 +32,7 @@ export function PrivacyView() {
         <p className="m-0 text-[15px] text-steel"><TemplateText copyKey="privacy.updated" slots={slots} /></p>
       </div>
       {PRIVACY.map((s) => (
-        <Section key={s} title={t(`privacy.${s}.title`)}>
+        <Section key={s} id={s} title={t(`privacy.${s}.title`)}>
           <Prose><TemplateText copyKey={`privacy.${s}.body`} slots={slots} /></Prose>
         </Section>
       ))}

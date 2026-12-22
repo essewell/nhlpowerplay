@@ -57,6 +57,33 @@ test("Home to Results by tapping the ice, then share it; the Daily is played onc
   expect(Array.from(lines[2] ?? "").filter((c) => emoji.includes(c)), "one mark per call").toHaveLength(graded);
   expect(lines[lines.length - 1]).toBe(new URL(page.url()).origin);
 
+  await page.getByRole("button", { name: t("action.close") }).tap();
+
+  // Post it under a name: a bad one is caught on the page, a good one comes back from the server with a rank.
+  const post = page.getByRole("button", { name: t("board.post.cta"), exact: true });
+  const field = page.getByLabel(t("board.post.label"));
+  await field.fill("x");
+  await post.tap();
+  await expect(page.getByRole("alert").filter({ hasText: tRegex("board.problem.name_short") })).toBeVisible();
+  const name = `Bench ${Date.now() % 100_000}`;
+  await field.fill(name);
+  await post.tap();
+  await expect(page.getByRole("heading", { name: new RegExp(`${tRegex("board.standing").source}|${tRegex("board.standing.only").source}`) })).toBeVisible({ timeout: GRADING_MS });
+  const pct = await page.locator("main").getByText(/^\d+(st|nd|rd|th)$/).first().innerText();
+  await expect(page.getByRole("row", { name: new RegExp(`${name}.*${pct}`) }), "the server's score is the one on the page").toBeVisible();
+  expect.soft(await axeViolations(page), "axe with the board on /results").toEqual([]);
+  await page.getByRole("link", { name: t("board.see") }).tap();
+  await expect(page).toHaveURL(/\/leaderboard$/, { timeout: COLD_MS });
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
+  expect.soft(await axeViolations(page), "axe on a full /leaderboard").toEqual([]);
+
+  // And take it down again.
+  await page.getByRole("button", { name: t("board.remove.cta") }).tap();
+  await page.getByRole("button", { name: t("board.remove.yes") }).tap();
+  await expect(page.getByRole("button", { name: t("board.day.before") })).toBeVisible();
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(0);
+  await page.goto("/results?mode=daily");
+
   // The finished run is stored: Results renders again, Home shows it, and there is no second attempt.
   await page.reload();
   await expect(banner(page)).toBeVisible();

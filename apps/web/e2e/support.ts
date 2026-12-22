@@ -60,4 +60,4 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
   expect(await axeViolations(page), "axe violations").toEqual([]);
 }
 
-export const STATIC_PATHS = ["/how-it-works", "/about", "/privacy", "/terms"] as const;
+export const STATIC_PATHS = ["/leaderboard", "/how-it-works", "/about", "/privacy", "/terms"] as const;

@@ -41,6 +41,7 @@ export function HowItWorksView() {
       <Section title={t("how.modes.title")}>
         <Prose>{t("how.modes.daily")}</Prose>
         <Prose>{t("how.modes.endless")}</Prose>
+        <Prose>{t("how.modes.board")}</Prose>
       </Section>
       <Button href={HOW_CTA_HREF} fullWidth={false} className="self-start">{t("how.cta")}</Button>
     </PageShell>

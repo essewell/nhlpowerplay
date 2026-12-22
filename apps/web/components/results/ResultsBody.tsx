@@ -18,6 +18,7 @@ import { RinkCanvas } from "../ui/RinkCanvas.tsx";
 import { SiteHeader } from "../ui/SiteHeader.tsx";
 import { SkeletonBlock } from "../ui/Skeleton.tsx";
 import { StateCard } from "../ui/StateCard.tsx";
+import { BoardPost } from "./BoardPost.tsx";
 import { FilmRoom } from "./FilmRoom.tsx";
 import { useDailyNumber, useGrade, useRecordRun } from "./hooks.ts";
 import { PercentileScale } from "./PercentileScale.tsx";
@@ -122,6 +123,7 @@ export function ResultsBody({ mode, run }: { mode: Mode; run: RunSnapshot }) {
             </div>
           </div>
 
+          {mode === "daily" && run.date !== null && percentileValue(report.percentile) !== null ? <BoardPost date={run.date} /> : null}
           {report.reviews.length > 0 ? <FilmRoom run={run} reviews={report.reviews} /> : null}
           {settled && report.status !== "error" && report.reviews.length === 0 ? (
             <StateCard kind="empty" body={t(run.calls.length === 0 ? "results.empty.noCalls" : "results.empty.noGrades")} />

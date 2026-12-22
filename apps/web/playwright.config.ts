@@ -50,7 +50,7 @@ export default defineConfig({
     : {
         command: `node e2e/prepare-data.ts && pnpm exec next dev -p ${PORT}`,
         url: `http://localhost:${PORT}`,
-        env: { NEXT_PUBLIC_DATA_BASE: E2E_DATA_BASE },
+        env: { NEXT_PUBLIC_DATA_BASE: E2E_DATA_BASE, PRACTICE_BOARD: "on" },
         reuseExistingServer: false,
         timeout: 180_000,
         stdout: "pipe",

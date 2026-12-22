@@ -21,7 +21,12 @@ function checkedOut(): string {
 const nextConfig: NextConfig = {
   // The dev badge sits in the bottom-left corner, on top of the dock's keys.
   devIndicators: false,
-  env: { BUILD_COMMIT: checkedOut() },
+  env: {
+    BUILD_COMMIT: checkedOut(),
+    // Netlify gives these to the build, not to a running function, so they are fixed here. Nothing secret goes in this block.
+    DEPLOY_ORIGIN: process.env.DEPLOY_URL ?? "",
+    PRACTICE_BOARD: process.env.CONTEXT === "deploy-preview" ? "on" : (process.env.PRACTICE_BOARD ?? ""),
+  },
   // Monorepo: trace files from the repo root so workspace packages are included.
   outputFileTracingRoot: repoRoot,
   // The engine ships as TypeScript source (.ts imports); Next must compile it.

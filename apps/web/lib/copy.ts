@@ -22,6 +22,8 @@ export const COPY = {
   "nav.endless": "Endless",
   "nav.howItWorks": "How it works",
   "nav.about": "About",
+  "nav.label": "Main links",
+  "nav.board": "Leaderboard",
   "nav.results": "Results",
   "footer.link.privacy": "Privacy",
   "footer.link.terms": "Terms",
@@ -151,6 +153,60 @@ export const COPY = {
   "results.word.goals": "{n} goals",
   "results.word.killHeld": "Kill held",
   "results.word.against": "Shorthanded goal against",
+
+  // ---- Leaderboard
+  "board.title": "Leaderboard",
+  "board.intro":
+    "Everybody gets the same power play, so the board ranks the calls and not the bounces. Coach percentile comes first. A tie goes to the bench that gave up less chance.",
+  "board.day.today": "Today, {date}",
+  "board.day.before": "The day before",
+  "board.day.after": "The day after",
+  "board.count": "{n} benches",
+  "board.count.one": "1 bench",
+  "board.col.rank": "Rank",
+  "board.col.name": "Bench",
+  "board.col.percentile": "Percentile",
+  "board.col.loss": "Chance given up",
+  "board.scored": "Scored",
+  "board.you": "You",
+  "board.loading": "Getting the board",
+  "board.empty.title": "Nobody yet",
+  "board.empty.today": "Finish the Daily, post it, and you're first.",
+  "board.empty.past": "No scores were posted for this one.",
+  "board.empty.cta": "Take the bench",
+  "board.off.title": "The board isn't up yet",
+  "board.off.body": "The game plays the same without it.",
+  "board.error.title": "The board didn't load",
+  "board.error.body": "Your own results are safe on this device. Check your connection, then try again.",
+  "board.error.cta": "Try again",
+  "board.practice": "You're on a preview of the site. This is a practice board, and it clears itself.",
+  "board.post.title": "Put it on the board",
+  "board.post.label": "Name for the board",
+  "board.post.hint": "Everyone can see it. A nickname is best.",
+  "board.post.cta": "Post my score",
+  "board.post.busy": "Checking your calls",
+  "board.post.note": "This sends the name and your calls. Our server plays them back and works out the score itself.",
+  "board.post.privacy": "What we keep",
+  "board.standing": "{rank} of {players}",
+  "board.standing.only": "First on the board",
+  "board.again": "You were on this board already, and your first score stands.",
+  "board.see": "See the whole board",
+  "board.problem.off": "The board isn't up yet.",
+  "board.problem.closed": "That Daily is over, so its board is closed.",
+  "board.problem.version": "The game has changed since you played this one, so it can't be scored any more.",
+  "board.problem.run": "The server couldn't play these calls back, so nothing was posted.",
+  "board.problem.flood": "Too many scores came from your connection today. Try again tomorrow.",
+  "board.problem.unreachable": "The board can't be reached. Your result is safe on this device. Try again in a minute.",
+  "board.problem.name_short": "Use at least {min} characters.",
+  "board.problem.name_long": "Use {max} characters at most.",
+  "board.problem.name_letters": "Use letters, numbers, spaces, hyphens and apostrophes.",
+  "board.problem.name_rude": "Pick a different name.",
+  "board.remove.cta": "Take my name down",
+  "board.remove.title": "Take your name down?",
+  "board.remove.body": "This deletes your name and every score you've posted, on every day. You can't get them back.",
+  "board.remove.yes": "Delete my scores",
+  "board.remove.no": "Keep them",
+  "board.remove.failed": "They're still up: the board can't be reached. Try again in a minute.",
 
   // ---- Film room
   "film.title": "Film room",
@@ -283,6 +339,8 @@ export const COPY = {
   "how.modes.daily":
     "The Daily is one power play a day, the same one for everybody, one try. A new one drops at midnight Pacific.",
   "how.modes.endless": "Endless is real power plays back to back, and it keeps your power-play percentage.",
+  "how.modes.board":
+    "When your Daily is over you can post it to the leaderboard. That ranks your coach percentile, so a good night with no luck still counts.",
   "how.cta": "Take the bench",
 
   // ---- About
@@ -303,20 +361,28 @@ export const COPY = {
   // ---- Privacy
   "privacy.title": "Privacy",
   "privacy.updated": "Last updated: {date}",
-  "privacy.intro": "There are no accounts here. We don't ask for your name or your email.",
+  "privacy.intro":
+    "There are no accounts here, and we don't ask for your email. The only thing you can send us is a leaderboard score, and only if you post one.",
   "privacy.device.title": "What stays on your device",
   "privacy.device.body":
-    "The power play you're on, your past results, your streak and your settings are kept in your browser's local storage. They never leave it. Clearing your browser data deletes them.",
+    "The power play you're on, your past results, your streak and your settings are kept in your browser's local storage. They stay there unless you post a score. Clearing your browser data deletes them, and with them the key that lets you take a posted score down.",
   "privacy.share.title": "When you share",
   "privacy.share.body": "The picture and the text are made on your device and go only where you send them.",
+  "privacy.board.title": "When you post a score",
+  "privacy.board.body":
+    "Posting sends the name you typed, the calls you made and a random key made on your device. We keep the name, the calls, the score our server works out from them, and a scrambled copy of the key so we know which scores are yours. The name and the score are public. The rest isn't. It is all stored with Supabase, our database host, until you delete it with Take my name down on the leaderboard.",
+  "privacy.connection.title": "Stopping floods",
+  "privacy.connection.body":
+    "So that one connection can't fill the board, each score also carries a scrambled form of your IP address for that day. It can't be turned back into the address without our server's own key, and it is wiped when scores come in for a later day.",
   "privacy.host.title": "What our host sees",
   "privacy.host.body":
     "Like any website, our hosting provider handles standard technical data (such as your IP address and browser type) to deliver the page and keep it secure. We don't use it to identify you, and we don't sell it.",
   "privacy.never.title": "What we don't do",
-  "privacy.never.body": "No ads. No tracking cookies. No selling or sharing of personal data.",
+  "privacy.never.body":
+    "No ads. No tracking cookies. No selling your data, and no sharing it beyond what this page says.",
   "privacy.kids.title": "Kids",
   "privacy.kids.body":
-    "PowerPlay isn't directed at children under 13 and doesn't knowingly collect their personal information.",
+    "PowerPlay isn't directed at children under 13 and doesn't knowingly collect their personal information. If a child has posted a name, take it down from the leaderboard or write to us.",
   "privacy.contact.title": "Changes and contact",
   "privacy.contact.body": "If this policy changes, the date above changes with it. Questions: {contactEmail}",
 
@@ -333,7 +399,8 @@ export const COPY = {
   "terms.item3.body":
     "Team and player names are used only to describe real games. All trademarks belong to their owners.",
   "terms.item4.title": "Fair play.",
-  "terms.item4.body": "Don't try to break, overload or reverse-engineer the game or its scoring.",
+  "terms.item4.body":
+    "Don't try to break, overload or reverse-engineer the game or its scoring. On the leaderboard, use a name you'd say out loud at a rink. We can take any name or score down.",
   "terms.item5.title": "No warranty.",
   "terms.item5.body":
     'The game is provided "as is", without warranties of any kind. We aren\'t liable for any loss from using it.',

@@ -7,8 +7,8 @@
  *   app/** screens                            -> consume only what is declared here
  *
  * Rules: every number shown comes from the engine (legalCalls / likelihood) or the export; no game
- * facts, years, names or percentages typed into UI code. No analytics. v1 has no backend: runs,
- * streaks and settings live in localStorage (docs/LAUNCH.md).
+ * facts, years, names or percentages typed into UI code. No analytics. Runs, streaks and
+ * settings live in localStorage (docs/LAUNCH.md); only a posted leaderboard score leaves the device (lib/leaderboard).
  */
 import type { CallOption, Call, GameType, RunState, RunInput, Phase } from "@powerplay/engine/sim-types.ts";
 import type { RatingFlag } from "@powerplay/engine/loader.ts";
