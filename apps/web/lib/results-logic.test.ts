@@ -4,7 +4,7 @@ import { err, ok } from "@powerplay/engine/result.ts";
 import type { Call, EndDetail, EndReason, RunEvent, RunState } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, GradeReport, GradeWord, ScenarioView } from "./contracts.ts";
 import {
-  betterCall, callWords, classifyStored, clockLeft, filmClock, GRADE_EMOJI, gradeCounts, luckSentence, parseMode, percentileValue, pointsText,
+  betterCall, callWords, classifyStored, clockLeft, filmClock, GRADE_EMOJI, luckSentence, parseMode, percentileValue, pointsText,
   ptsText, realBenchLine, resultWord, sameCall, selectBanner, shareText, shareTitle, standingText, summarizeRun, type CallContext, type RunSummary,
 } from "./results-logic.ts";
 import type { StoredRun } from "./run/persistence.ts";
@@ -226,11 +226,6 @@ test("luckSentence edge: losing next to nothing is not called loose; the sharp c
 test("luckSentence edge: nothing graded says nothing", () => {
   assert.equal(luckSentence("held", report({ reviews: [] })), null);
   for (const status of ["loading", "error", "empty"] as const) assert.equal(luckSentence("held", report({ status })), null);
-});
-
-test("gradeCounts", () => {
-  assert.deepEqual(gradeCounts(["miss", "best", "best"]), { best: 2, close: 0, costly: 0, miss: 1 });
-  assert.deepEqual(gradeCounts([]), { best: 0, close: 0, costly: 0, miss: 0 });
 });
 
 const ctx: CallContext = { players: view().players, goalie: { id: 9, name: "G", gaMult: 1, catchesLeft: true } };

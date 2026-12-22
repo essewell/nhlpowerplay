@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { COPY, hasCopy, ordinal, pctValue, periodOrdinal, rawCopy, spotName, t } from "./copy.ts";
+import { COPY, hasCopy, ordinal, pctValue, rawCopy, spotName, t } from "./copy.ts";
 import { OZ_SPOTS } from "@powerplay/engine/constants.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
@@ -22,11 +22,8 @@ test("docs/COPY.md and COPY hold the same keys with the same text", () => {
   assert.deepEqual([...parseCopyMd(COPY_MD)], Object.entries(COPY));
 });
 
-/** Wording the bench still owns (components/play); it is replaced together with those screens. */
-const BENCH = /^(pause|shot|faceoff|entry|celebrate|skate|setplay|tag|spot)\./;
-
-test("voice: no middle dots, arrows or exclamation marks outside the bench", () => {
-  const bad = Object.entries(COPY).filter(([k, v]) => !BENCH.test(k) && /[·→←!]/.test(v)).map(([k]) => k);
+test("voice: no middle dots, arrows or exclamation marks", () => {
+  const bad = Object.entries(COPY).filter(([, v]) => /[·→←!]/.test(v)).map(([k]) => k);
   assert.deepEqual(bad, []);
 });
 
@@ -49,13 +46,13 @@ test("no emoji in copy (the share text's grade row lives in results-logic)", () 
 
 test("t: interpolates {vars}, numbers included, repeated placeholders all replaced", () => {
   assert.equal(t("home.daily.played", { h: 3, m: 7 }), "You've had your shift. The next one drops in 3h 7m.");
-  assert.equal(t("shot.targets", { side: "glove" }), "Top left · glove · Top right · glove · Low blocker · 5-hole · Low glove");
+  assert.equal(t("home.daily.played", { h: 0, m: 0 }), "You've had your shift. The next one drops in 0h 0m.");
   assert.equal(t("app.name"), "PowerPlay");
 });
 
 test("t: percent templates take pctValue (engine pct without the sign)", () => {
-  assert.equal(t("pause.pass.row.pct", { pct: pctValue(0.123) }), "12% connects");
-  assert.equal(t("pause.skate.row.pct", { pct: pctValue(0.001) }), "<1% keeps puck");
+  assert.equal(t("film.odds", { pct: pctValue(0.123) }), "The board gave it 12% to work.");
+  assert.equal(t("film.odds", { pct: pctValue(0.001) }), "The board gave it <1% to work.");
   assert.equal(pctValue(Number.NaN), "n/a");
   assert.equal(pctValue(1), "100");
   assert.equal(pctValue(0), "<1");
@@ -86,7 +83,7 @@ test("t: missing variable throws outside production, keeps the placeholder in pr
 
 test("t: empty-string and zero variable values are used, not treated as missing", () => {
   assert.equal(t("film.position", { n: 0, total: 0 }), "Call 0 of 0");
-  assert.equal(t("pause.pass.row.title", { lastName: "" }), "");
+  assert.equal(t("call.pass", { name: "" }), "Pass to ");
 });
 
 test("t: extra vars are ignored; vars containing braces are not re-expanded", () => {
@@ -105,11 +102,6 @@ test("spotName covers all 14 engine spots with distinct display names", () => {
   assert.equal(names.length, 14);
   assert.equal(new Set(names).size, 14);
   assert.equal(spotName("point_left"), "Left point");
-});
-
-test("periodOrdinal: regulation, overtime and multi-overtime; rejects bad input", () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map(periodOrdinal), ["1st", "2nd", "3rd", "OT", "2OT", "3OT"]);
-  for (const bad of [0, -1, 1.5, Number.NaN]) assert.throws(() => periodOrdinal(bad), /invalid period/);
 });
 
 test("ordinal: endings, the teens, rounding and bad input", () => {

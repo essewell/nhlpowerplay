@@ -45,42 +45,7 @@
   /* Things slide on pegs: fast start, soft stop. */
   --ease-peg: cubic-bezier(0.2, 0.9, 0.25, 1);
 
-  /*
-   * Old names that components/play still uses, pointed at the new paint.
-   * Delete this block when nothing in components/play mentions them (test/tokens.test.ts lists them).
-   */
-  --color-bg: var(--color-room);
-  --color-surface: var(--color-room-lit);
-  --color-surface-sunk: var(--color-room-deep);
-  --color-surface-raised: var(--color-blue);
-  --color-border: var(--color-ink);
-  --color-border-strong: var(--color-steel-deep);
-  --color-text: var(--color-board);
-  --color-text-muted: var(--color-steel);
-  --color-text-soft: var(--color-ice-shade);
-  --color-accent: var(--color-kick);
-  --color-accent-sunk: var(--color-casing);
-  --color-on-accent: var(--color-ink);
-  --color-on-accent-sunk: var(--color-kick);
-  --color-pp: var(--color-kick);
-  --color-pp-fill: var(--color-ink);
-  --color-pk: var(--color-kill);
-  --color-pk-team: var(--color-kill);
-  --color-rink-red: var(--color-line);
-  --color-blue-line: var(--color-blue);
-  --color-skeleton: var(--color-casing);
-  --radius-sm: 4px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 10px;
-  --radius-sheet: 10px;
-  --radius-chip: 4px;
-  --radius-thumb: 4px;
-  --radius-card: 10px;
-  --radius-pill: 4px;
   --shadow-pop: 4px 4px 0 var(--color-ink);
-  --font-display: var(--font-sans);
-  --font-body: var(--font-sans);
 }
 
 /* The percentile peg slides to its mark once, from the bad end. */
@@ -88,10 +53,6 @@
   from {
     left: 0;
   }
-}
-
-@utility rounded-rink {
-  border-radius: 40px 40px 8px 8px;
 }
 
 /* Headlines, the clock, big numbers: the wide cut of Archivo. Size is set by the caller. */

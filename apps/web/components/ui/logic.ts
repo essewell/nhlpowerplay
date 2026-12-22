@@ -3,14 +3,6 @@
  * No state, no DOM, no clock. Each function is O(1) unless noted.
  */
 
-/** Meter fill width in whole percent (0..100). Non-finite input draws an empty meter. */
-export function meterPercent(p: number): number {
-  if (!Number.isFinite(p)) return 0;
-  return Math.round(Math.min(1, Math.max(0, p)) * 100);
-}
-
-export type TabKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
-
 /**
  * Roving-tabindex target for a tablist key press (WAI-ARIA tabs pattern). Arrow keys wrap.
  * Returns null for keys the tablist does not handle, an empty list, or a bad current index.

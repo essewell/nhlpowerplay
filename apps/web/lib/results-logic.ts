@@ -182,13 +182,6 @@ export function luckSentence(ending: Ending, report: GradeReport): string | null
   return t(`results.luck.${night === "perfect" ? "sharp" : night}.against`, { pts });
 }
 
-/** How many of each grade. O(n). */
-export function gradeCounts(grades: readonly GradeWord[]): Record<GradeWord, number> {
-  const counts = { best: 0, close: 0, costly: 0, miss: 0 };
-  for (const g of grades) counts[g] += 1;
-  return counts;
-}
-
 /** Points of goal chance with one decimal: 11.25 -> "11.3", -0.04 -> "0.0". O(1). */
 export const ptsText = (v: number): string => (Math.round(v * 10) / 10 + 0).toFixed(1);
 

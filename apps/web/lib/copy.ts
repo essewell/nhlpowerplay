@@ -28,10 +28,8 @@ export const COPY = {
   "footer.nav.label": "Site links",
   "footer.notice":
     "A fan game, not affiliated with the NHL or the NHLPA. Game data comes from public NHL play-by-play.",
-  "action.back": "Back",
   "action.close": "Close",
   "a11y.backToHome": "PowerPlay home",
-  "a11y.estimateInfo": "About this estimate",
   "genericError.title": "That didn't load",
   "genericError.body": "Your saved results are safe. Reload the page to try again.",
   "genericError.cta": "Reload",
@@ -56,9 +54,6 @@ export const COPY = {
   "home.stage.game": "{stageName}, Game {gameNumber}.",
   "home.daily.number": "Daily No. {n}.",
   "home.matchup": "You coach {pp}, {ppSkaters}-on-{pkSkaters} against {pk}.",
-  "home.daily.stage": "{stageName}, Game {gameNumber}",
-  "home.daily.yourBench": "Your bench",
-  "home.daily.killing": "Killing",
   "home.daily.cta": "Take the bench",
   "home.daily.cta.resume": "Back to the bench",
   "home.daily.played": "You've had your shift. The next one drops in {h}h {m}m.",
@@ -79,8 +74,6 @@ export const COPY = {
   "home.streak": "{n}-day streak",
   "home.streak.none": "No streak yet",
   "home.best": "Best coaching night: {best} percentile. Average: {average}.",
-  "home.tile.daily.title": "Daily",
-  "home.tile.endless.title": "Endless",
   "home.endless.rate": "You're {goals} for {chances}, {pct}%",
   "home.endless.none": "Your power-play percentage starts here",
   "home.endless.body": "Endless deals you real power plays, one after another. Every one counts.",
@@ -286,8 +279,6 @@ export const COPY = {
   "how.numbers.real": "From NHL play-by-play: shooting, goaltending and faceoffs.",
   "how.numbers.estimate":
     "Our estimates: passing, skating, how the goalie moves and what the kill does. Public data doesn't record those, so we never call them stats.",
-  "how.numbers.noRange":
-    "Shooting, goaltending and faceoff chances come from NHL play-by-play. Passing, skating, goalie movement and what the kill does are our estimates, because public data doesn't record them. Every percentage is a chance, not a promise.",
   "how.modes.title": "Daily and Endless",
   "how.modes.daily":
     "The Daily is one power play a day, the same one for everybody, one try. A new one drops at midnight Pacific.",
@@ -366,33 +357,12 @@ export const COPY = {
   "app.manifest.short_name": "PowerPlay",
   "app.manifest.description": "Coach a real NHL power play.",
 
-  // ---- At the bench: pauses (used by components/play)
-  "pause.scoreboard.period": "{periodOrdinal} · {clock}",
-  "pause.scoreboard.pp": "PP {clock} · {pp}-on-{pk}",
-  "pause.chip.paused": "Paused · puck on {number}'s stick",
-  "pause.chip.speed": "{n}×",
-  "pause.sheet.title": "Your call · {lastName}",
-  "pause.sheet.spot": "{spotName}",
-  "pause.sheet.pkRead": "PK read: {pkRead}",
-  "pause.tabs": "Pass · Skate · Shoot · Set play",
+  // ---- At the bench (with lib/play/strings.ts)
   "pause.tab.pass": "Pass",
   "pause.tab.skate": "Skate",
   "pause.tab.shoot": "Shoot",
   "pause.tab.setplay": "Set play",
-  "pause.pass.row.title": "{lastName}",
-  "pause.pass.row.sub": "{spotName} · {laneDescription}",
-  "pause.pass.row.pct": "{pct}% connects",
-  "pause.skate.row.title": "{spotName}",
-  "pause.skate.row.sub": "{routeDescription}",
-  "pause.skate.row.pct": "{pct}% keeps puck",
-  "pause.setplay.row.pct": "{pct}% goal",
-  "pause.tag.estimate": "Estimate",
-  "pause.tag.lowSample": "League average",
-  "pause.empty.pass": "No open passing lanes. Skate or shoot.",
-  "pause.empty.skate": "No room to skate. Pass or shoot.",
-  "pause.empty.setPlay": "No set play fits this spot.",
   "pause.loading.scenario": "Setting the lines…",
-  "pause.loading.odds": "Reading the kill…",
   "pause.error.title": "Couldn't work out the chances",
   "pause.error.body": "Something went wrong with this play. Your run is saved.",
   "pause.error.cta": "Try again",
@@ -401,101 +371,11 @@ export const COPY = {
   "pause.end.cleared": "Cleared, and not enough time to get back in.",
   "pause.end.shortie": "Shorthanded goal against",
   "pause.resume.banner": "Picking up where you left off.",
-
-  // ---- At the bench: shot picker (used by components/play)
-  "shot.title": "Shoot · {lastName}",
-  "shot.subtitle": "{spotName} · puck arriving from {passerNumber}",
-  "shot.section.type": "Shot type",
-  "shot.types": "Wrist · Snap · Slap · One-timer · Backhand · Tip",
-  "shot.type.wrist": "Wrist",
-  "shot.type.snap": "Snap",
-  "shot.type.slap": "Slap",
-  "shot.type.oneTimer": "One-timer",
-  "shot.type.backhand": "Backhand",
-  "shot.type.tip": "Tip",
-  "shot.type.pct": "{pct}% goal",
-  "shot.section.target": "Target",
-  "shot.goalieHand": "Goalie catches {hand}",
-  "shot.targets": "Top left · {side} · Top right · {side} · Low blocker · 5-hole · Low glove",
-  "shot.target.topLeft": "Top left · {side}",
-  "shot.target.topRight": "Top right · {side}",
-  "shot.target.lowBlocker": "Low blocker",
-  "shot.target.lowGlove": "Low glove",
-  "shot.target.lowLeft": "Low left",
-  "shot.target.lowRight": "Low right",
-  "shot.target.fiveHole": "5-hole",
-  "shot.target.topLeftPlain": "Top left",
-  "shot.target.topRightPlain": "Top right",
-  "shot.side.blocker": "blocker",
-  "shot.side.glove": "glove",
-  "shot.goalieHand.unknown": "Goalie's catching hand unknown",
-  "shot.summary.selected": "{shotType} · {targetLabel}",
-  "shot.summary.labels": "Goal · On net · Blocked",
-  "shot.summary.goal": "Goal",
-  "shot.summary.onNet": "On net",
-  "shot.summary.blocked": "Blocked",
-  "shot.footnote":
-    "Built from real {firstYear}–{lastYearShort} playoff power-play shots by type and distance, {lastName}'s finishing and the goalie's record.",
-  "shot.footnote.estimate": "Where the shot beats the goalie is an estimate.",
-  "shot.cta": "Shoot",
-  "shot.cta.disabled": "Pick a shot and a target",
-  "shot.loading": "Lining it up…",
-  "shot.error.title": "Couldn't load shot chances",
-  "shot.error.body": "Try again, or go back and make a different call.",
-  "shot.error.cta": "Try again",
-  "shot.footnote.noRange":
-    "Built from real playoff power-play shots by type and distance, {lastName}'s finishing and the goalie's record.",
-
-  // ---- At the bench: draws, entries, goals (used by components/play)
-  "faceoff.title": "Opening faceoff",
-  "faceoff.body": "Pick who takes the draw and where it goes.",
-  "faceoff.taker.label": "Taker",
-  "faceoff.target.label": "Send it to",
-  "faceoff.target.point": "Point",
-  "faceoff.target.halfWall": "Half wall",
-  "faceoff.target.back": "Back",
-  "faceoff.row.title": "{lastName}",
-  "faceoff.row.pct": "{pct}% wins the draw",
-  "faceoff.target.pct": "{pct}% gets it there",
-  "faceoff.cta": "Drop the puck",
-  "faceoff.error.title": "Couldn't price the faceoff",
-  "entry.title": "Zone entry",
-  "entry.body": "How do you get over the blue line?",
   "entry.carry": "Carry in",
-  "entry.carry.sub": "Skate it over the blue line",
   "entry.drop": "Drop pass",
-  "entry.drop.sub": "Leave it for a trailing teammate",
   "entry.dump": "Dump in",
-  "entry.dump.sub": "Chip it deep and chase",
-  "entry.pct": "{pct}% gains the zone",
-  "celebrate.title": "Goal",
-  "celebrate.sub": "Power-play goal at {clock} of the {periodOrdinal}",
-  "celebrate.continue": "Continue",
-  "skate.row.engine": "Skate to {spotName} · {pct}% keeps puck",
 
-  // ---- Set plays (used by components/play)
-  "setplay.oneTimer.name": "One-timer",
-  "setplay.oneTimer.sub": "Feed across to the shooter in the circle",
-  "setplay.crossSeam.name": "Cross-seam",
-  "setplay.crossSeam.sub": "Pass through the slot to the far circle",
-  "setplay.bumper.name": "Bumper",
-  "setplay.bumper.sub": "Hit the middle man in the slot",
-  "setplay.pointShot.name": "Point shot",
-  "setplay.pointShot.sub": "Shoot from the point with traffic in front",
-  "setplay.netFrontTip.name": "Net-front tip",
-  "setplay.netFrontTip.sub": "Low shot for the net-front player to redirect",
-  "setplay.lowPlay.name": "Low play",
-  "setplay.lowPlay.sub": "Work it below the goal line, then into the slot",
-  "setplay.overload.name": "Half-wall overload",
-  "setplay.overload.sub": "Cycle down the half-wall to pull the box over",
-  "setplay.team.oneTimer": "{shooterLast} one-timer",
-  "setplay.team.bumper": "{shooterLast} bumper",
-  "setplay.team.netFront": "{shooterLast} net-front",
-  "setplay.team.sub": "{teammateLast} to {shooterLast} · {spotName}",
-  "tag.oneTimer.info":
-    "One-timers aren't tracked in public NHL data, so this chance is estimated from real slap and snap shots taken from the same spot.",
-
-  // ---- Spot names (used by components/play)
+  // ---- Spot names
   "spot.point_left": "Left point",
   "spot.point_middle": "Middle point",
   "spot.point_right": "Right point",
@@ -567,15 +447,6 @@ export function pctValue(p: number): string {
 /** Display name of an offensive-zone spot (e.g. point_left -> "Left point"). */
 export function spotName(spot: SpotName): string {
   return t(`spot.${spot}`);
-}
-
-/** 1st, 2nd, 3rd, OT, 2OT, ... Invalid input throws (Result is the engine's job). */
-export function periodOrdinal(period: number): string {
-  if (!Number.isInteger(period) || period < 1) throw new Error(`copy: invalid period ${period}`);
-  if (period === 1) return "1st";
-  if (period === 2) return "2nd";
-  if (period === 3) return "3rd";
-  return period === 4 ? "OT" : `${period - 3}OT`;
 }
 
 /** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 78 -> "78th". Rounds; non-finite input gives "n/a". O(1). */

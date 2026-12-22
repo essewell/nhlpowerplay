@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { GRADE_FACE } from "../lib/share/grade-art.ts";
 import { THEME_COLOR } from "../lib/site.ts";
 import { PAINT } from "../lib/stage/paint.ts";
-import { compareTokens, contrast, kebab, paintTokens, parseCssAliases, parseCssColors } from "./design-tokens.ts";
+import { compareTokens, contrast, kebab, paintTokens, parseCssColors } from "./design-tokens.ts";
 
 const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
 const colors = parseCssColors(css);
@@ -14,10 +14,6 @@ const paint = paintTokens(PAINT, GRADE_FACE);
 test("every colour in globals.css is the rink's own paint, same name and hex", () => {
   assert.ok(colors.size >= 20, `expected the full palette, got ${colors.size}`);
   assert.deepEqual(compareTokens(paint, colors), []);
-});
-
-test("every alias points at a colour that exists", () => {
-  for (const [name, target] of parseCssAliases(css)) assert.ok(colors.has(target), `--color-${name} -> --color-${target}`);
 });
 
 test("the browser theme colour is the room", () => assert.equal(THEME_COLOR, PAINT.room));

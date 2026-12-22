@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createDataSource, loadScenarioView } from "./data.ts";
-import { fakeFetch, fixtureSource, makeFiles, SCENARIO_A, SCENARIO_B, TEST_BASE } from "./testing/fixtures.ts";
+import { createDataSource } from "./data.ts";
+import { fixtureSource, makeFiles, SCENARIO_A, SCENARIO_B, TEST_BASE } from "./testing/fixtures.ts";
 
 test("data: bundle loads once, indexes ratings, and is cached", async () => {
   const counter = { n: 0 };
@@ -68,14 +68,10 @@ test("data edge: network failure becomes an error", async () => {
   if (!r.ok) assert.match(r.error, /network error: offline/);
 });
 
-test("data: runInput returns the engine input and view loads as Loadable", async () => {
+test("data: runInput returns the engine input under the v1 settings", async () => {
   const src = fixtureSource();
   const run = await src.runInput(SCENARIO_A);
   assert.ok(run.ok);
   assert.equal(run.value.loaded.input.settings.formation, "one_three_one");
   assert.equal(run.value.loaded.input.settings.askEveryTouch, false);
-  const view = await loadScenarioView(SCENARIO_A, src);
-  assert.equal(view.status, "ready");
-  const bad = await loadScenarioView("nope", createDataSource({ base: TEST_BASE, fetchFn: fakeFetch(new Map()) }));
-  assert.equal(bad.status, "error");
 });

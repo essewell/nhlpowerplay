@@ -2,15 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OZ_SPOTS, SET_PLAYS } from "@powerplay/engine/constants.ts";
 import { applyCall, legalCalls } from "@powerplay/engine/sim.ts";
-import { fiveOnFour, fiveSecondsLeft, regOtFourOnThree, sixOnFourGoaliePulled } from "@powerplay/engine/sim-fixtures.ts";
+import { fiveOnFour, fiveSecondsLeft } from "@powerplay/engine/sim-fixtures.ts";
 import type { CallOption, RunInput, RunState } from "@powerplay/engine/sim-types.ts";
 import { mustState, snapshotOf } from "../testing/pauses.ts";
-import { fromRink, RINK_VIEWBOX, toRink, toRinkPercent } from "./geometry.ts";
 import {
-  canSendCall, carrierOf, faceoffTakers, findFaceoff, groupOptions, optionDisabled, playerLabel, sortByChance,
+  carrierOf, entryMethods, faceoffTakers, groupOptions, playerLabel, sortByChance,
 } from "./options.ts";
-import { formatClock, periodClockLeftS, ppRemainingS, scoreboardModel } from "./scoreboard.ts";
-import { fillCopy, labelAfterPct, pctLabel, playPctLabel, PLAY_COPY } from "./strings.ts";
+import { formatClock, periodClockLeftS, ppRemainingS } from "./scoreboard.ts";
+import { fillCopy, PLAY_COPY } from "./strings.ts";
 import { hasCopy } from "../copy.ts";
 
 // ---------------------------------------------------------------- engine helpers (real engine, synthetic input)
@@ -31,75 +30,6 @@ function decisionState(input: RunInput): { state: RunState; options: CallOption[
   assert.fail("never reached a decision");
 }
 
-// ---------------------------------------------------------------- geometry
-
-test("toRink: net maps to the top goal line, centre line has x = 0", () => {
-  const net = toRink({ x: 89, y: 0 });
-  assert.ok(net.ok);
-  assert.deepEqual(net.value, { x: 0, y: 11 });
-  assert.ok(Object.is(net.value.x, 0), "no negative zero");
-});
-
-test("toRink: y > 0 (attacker's left) lands on the LEFT of the screen, y < 0 on the right", () => {
-  const left = toRink(OZ_SPOTS.point_left);
-  const right = toRink(OZ_SPOTS.point_right);
-  assert.ok(left.ok && right.ok);
-  assert.ok(left.value.x < 0, "point_left is screen-left");
-  assert.ok(right.value.x > 0, "point_right is screen-right");
-  assert.equal(left.value.x, -right.value.x);
-  assert.equal(left.value.y, right.value.y);
-});
-
-test("toRink: blue line is the bottom of the art, deeper spots sit higher", () => {
-  const blue = toRink({ x: 25, y: 0 });
-  const slot = toRink(OZ_SPOTS.slot);
-  const point = toRink(OZ_SPOTS.point_middle);
-  assert.ok(blue.ok && slot.ok && point.ok);
-  assert.equal(blue.value.y, 75);
-  assert.ok(slot.value.y < point.value.y);
-});
-
-test("toRink / fromRink round-trip every named spot", () => {
-  for (const spot of Object.values(OZ_SPOTS)) {
-    const there = toRink(spot);
-    assert.ok(there.ok);
-    const back = fromRink(there.value);
-    assert.ok(back.ok);
-    assert.deepEqual(back.value, { x: spot.x, y: spot.y + 0 });
-  }
-});
-
-test("toRink / fromRink: non-finite input is an error, not NaN", () => {
-  for (const bad of [Number.NaN, Infinity, -Infinity]) {
-    assert.equal(toRink({ x: bad, y: 0 }).ok, false);
-    assert.equal(toRink({ x: 50, y: bad }).ok, false);
-    assert.equal(fromRink({ x: bad, y: 0 }).ok, false);
-  }
-});
-
-test("toRinkPercent: centre line is 50% across, net is 11/77 down, corners clamp inside the box", () => {
-  const net = toRinkPercent({ x: 89, y: 0 });
-  assert.ok(net.ok);
-  assert.equal(net.value.leftPct, 50);
-  assert.ok(Math.abs(net.value.topPct - (11 / RINK_VIEWBOX.height) * 100) < 1e-9);
-  const off = toRinkPercent({ x: 500, y: -500 });
-  assert.ok(off.ok);
-  assert.deepEqual(off.value, { leftPct: 100, topPct: 0 });
-  const below = toRinkPercent({ x: -50, y: 500 });
-  assert.ok(below.ok);
-  assert.deepEqual(below.value, { leftPct: 0, topPct: 100 });
-});
-
-test("toRinkPercent: left point is left of 50%, and the board edge y = 42.5 is exactly 0%/100%", () => {
-  const lp = toRinkPercent(OZ_SPOTS.point_left);
-  assert.ok(lp.ok);
-  assert.ok(lp.value.leftPct < 50);
-  const edge = toRinkPercent({ x: 60, y: 42.5 });
-  assert.ok(edge.ok);
-  assert.equal(edge.value.leftPct, 0);
-  assert.equal(toRinkPercent({ x: Number.NaN, y: 0 }).ok, false);
-});
-
 // ---------------------------------------------------------------- clock and scoreboard
 
 test("formatClock: m:ss, pads seconds, floors fractions", () => {
@@ -117,20 +47,7 @@ test("formatClock: negatives clamp, non-finite gives a visible placeholder", () 
   assert.equal(formatClock(Infinity), "--:--");
 });
 
-test("scoreboardModel: fresh 5-on-4 shows full period, PP time from the engine and 5-on-4", () => {
-  const input = fiveOnFour();
-  const state = mustState(input);
-  const m = scoreboardModel({ state, input });
-  assert.ok(m.ok);
-  assert.deepEqual(m.value.strength, { pp: 5, pk: 4 });
-  assert.equal(m.value.periodNumber, state.clock.period);
-  assert.notEqual(m.value.ppClock, null);
-  const left = periodClockLeftS(state.clock, input.gameType);
-  assert.ok(left.ok);
-  assert.equal(m.value.periodClock, formatClock(left.value));
-});
-
-test("scoreboardModel: PP clock never exceeds the penalty length and never goes negative", () => {
+test("ppRemainingS: PP clock never exceeds the penalty length and never goes negative", () => {
   const input = fiveSecondsLeft();
   const state = mustState(input);
   const pp = ppRemainingS(state.penalties, state.clock, input.gameType);
@@ -138,30 +55,14 @@ test("scoreboardModel: PP clock never exceeds the penalty length and never goes 
   assert.ok(pp.value !== null && pp.value >= 0 && pp.value <= 120);
 });
 
-test("scoreboardModel: goalie pulled shows 6-on-4 (extra attacker)", () => {
-  const input = sixOnFourGoaliePulled();
-  const state = mustState(input);
-  const m = scoreboardModel({ state, input });
-  assert.ok(m.ok);
-  assert.equal(m.value.strength.pp, 6);
-});
-
-test("scoreboardModel: regular-season OT counts down a 5-minute period", () => {
-  const input = regOtFourOnThree();
-  const state = mustState(input);
-  const m = scoreboardModel({ state, input });
-  assert.ok(m.ok);
-  assert.equal(m.value.periodNumber, 4);
-  const [mm] = m.value.periodClock.split(":");
-  assert.ok(Number(mm) <= 5);
-});
-
-test("scoreboardModel: no advantage running gives a null PP clock", () => {
+test("ppRemainingS: no advantage running is null", () => {
   const input = fiveOnFour();
-  const state = { ...mustState(input), penalties: [] };
-  const m = scoreboardModel({ state, input });
-  assert.ok(m.ok);
-  assert.equal(m.value.ppClock, null);
+  assert.deepEqual(ppRemainingS([], mustState(input).clock, input.gameType), { ok: true, value: null });
+});
+
+test("periodClockLeftS: regular-season overtime counts down five minutes, playoff overtime twenty", () => {
+  assert.deepEqual(periodClockLeftS({ period: 4, elapsedS: 60 }, 2), { ok: true, value: 240 });
+  assert.deepEqual(periodClockLeftS({ period: 4, elapsedS: 60 }, 3), { ok: true, value: 1140 });
 });
 
 test("periodClockLeftS: out-of-range elapsed time is an error", () => {
@@ -199,7 +100,7 @@ test("groupOptions: a faceoff pause groups only faceoff options; empty input giv
   assert.equal(Object.values(empty).flat().length, 0);
 });
 
-test("faceoffTakers: one row per taker with the engine's chance; findFaceoff needs the exact pair", () => {
+test("faceoffTakers: one row per taker with the engine's chance", () => {
   const input = fiveOnFour();
   const state = mustState(input);
   const opts = legalCalls(state, input);
@@ -208,12 +109,15 @@ test("faceoffTakers: one row per taker with the engine's chance; findFaceoff nee
   const takers = faceoffTakers(g.faceoff);
   assert.equal(takers.length, state.ppSpots.length);
   assert.equal(new Set(takers.map((x) => x.takerId)).size, takers.length);
-  const first = takers[0];
-  assert.ok(first !== undefined);
-  assert.equal(findFaceoff(g.faceoff, first.takerId, "point")?.p, first.p);
-  assert.equal(findFaceoff(g.faceoff, first.takerId, "nowhere"), null);
-  assert.equal(findFaceoff(g.faceoff, -1, "point"), null);
   assert.deepEqual(faceoffTakers([]), []);
+});
+
+test("entryMethods: unique, in the engine's order", () => {
+  const entry = (["carry", "drop", "dump"] as const).flatMap((method) => (["left", "middle"] as const).map((lane) => (
+    { call: { type: "zone_entry" as const, method, lane }, p: 0.5, breakdown: {}, durationS: 4, cutByClock: false })));
+  assert.deepEqual(entryMethods(entry), ["carry", "drop", "dump"]);
+  assert.deepEqual(entryMethods(entry.slice(2)), ["drop", "dump"]);
+  assert.deepEqual(entryMethods([]), []);
 });
 
 test("sortByChance: highest first, stable on ties, does not mutate", () => {
@@ -222,25 +126,6 @@ test("sortByChance: highest first, stable on ties, does not mutate", () => {
   assert.deepEqual(sortByChance(rows).map((r) => r.k), ["d", "b", "a", "c"]);
   assert.equal(rows.map((r) => r.k).join(""), before);
   assert.deepEqual(sortByChance([]), []);
-});
-
-// ---------------------------------------------------------------- busy gating (edge 9)
-
-test("canSendCall: only while paused for a call and nothing is in flight", () => {
-  for (const machineState of ["faceoffCall", "zoneEntryCall", "breakoutCall", "decision"] as const) {
-    assert.equal(canSendCall({ busy: false, machineState }), true, machineState);
-    assert.equal(canSendCall({ busy: true, machineState }), false, `${machineState} busy`);
-  }
-  for (const machineState of ["intro", "celebrating", "ended", "error"] as const) {
-    assert.equal(canSendCall({ busy: false, machineState }), false, machineState);
-  }
-});
-
-test("optionDisabled: only a call in flight disables; clock-cut options stay playable (no dead end)", () => {
-  assert.equal(optionDisabled({ cutByClock: false }, false), false);
-  assert.equal(optionDisabled({ cutByClock: false }, true), true);
-  assert.equal(optionDisabled({ cutByClock: true }, false), false);
-  assert.equal(optionDisabled({ cutByClock: true }, true), true);
 });
 
 // ---------------------------------------------------------------- players and carrier
@@ -281,26 +166,9 @@ test("playerLabel: a null jersey number stays null", () => {
 
 // ---------------------------------------------------------------- strings
 
-test("labelAfterPct: strips the percentage from the engine-facing templates", () => {
-  assert.equal(labelAfterPct("{pct}% connects"), "connects");
-  assert.equal(labelAfterPct("{pct}% keeps puck"), "keeps puck");
-  assert.equal(pctLabel("pause.pass.row.pct"), "connects");
-  assert.equal(pctLabel("pause.skate.row.pct"), "keeps puck");
-  assert.equal(pctLabel("pause.setplay.row.pct"), "goal");
-  assert.equal(pctLabel("faceoff.row.pct"), "wins the draw");
-  assert.equal(pctLabel("entry.pct"), "gains the zone");
-  assert.equal(playPctLabel("breakout.pct"), "gets out");
-});
-
-test("labelAfterPct: a template without a leading percentage throws", () => {
-  assert.throws(() => labelAfterPct("connects"));
-  assert.throws(() => labelAfterPct("{pct}%"));
-  assert.throws(() => labelAfterPct(""));
-});
-
 test("fillCopy: fills variables, throws on a missing one", () => {
-  assert.equal(fillCopy("play.pass.aria", { lastName: "Synth", number: 7 }), "Pass to Synth, 7");
-  assert.equal(fillCopy("play.skate.more", { n: 3 }), "Show 3 more spots");
-  assert.throws(() => fillCopy("play.skate.more"));
+  assert.equal(fillCopy("bench.goal.by", { name: "Synth" }), "Synth scores");
+  assert.equal(fillCopy("bench.better", { call: "Pass", pts: 0 }), "Better: Pass. 0 more goals in 100 tries.");
+  assert.throws(() => fillCopy("bench.goal.by"));
   for (const k of Object.keys(PLAY_COPY)) assert.ok(!hasCopy(k), `${k} is not shadowing lib/copy.ts`);
 });

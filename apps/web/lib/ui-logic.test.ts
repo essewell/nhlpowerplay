@@ -1,20 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { meterPercent, nextTabIndex, splitTemplate } from "../components/ui/logic.ts";
+import { nextTabIndex, splitTemplate } from "../components/ui/logic.ts";
 import { cx } from "../components/ui/cx.ts";
 import { formatLegalDate, isProductionDeploy, SITE_CONFIG } from "./site.ts";
-
-test("meterPercent: clamps to 0..100 and rounds", () => {
-  assert.equal(meterPercent(0), 0);
-  assert.equal(meterPercent(1), 100);
-  assert.equal(meterPercent(0.126), 13);
-  assert.equal(meterPercent(-0.5), 0);
-  assert.equal(meterPercent(7), 100);
-});
-
-test("meterPercent: non-finite input draws an empty meter", () => {
-  for (const bad of [Number.NaN, Infinity, -Infinity]) assert.equal(meterPercent(bad), 0);
-});
 
 test("nextTabIndex: arrows wrap, Home and End jump", () => {
   assert.equal(nextTabIndex(0, "ArrowRight", 4), 1);

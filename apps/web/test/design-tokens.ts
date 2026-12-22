@@ -7,7 +7,6 @@
 export type TokenMap = Map<string, string>;
 
 const CSS_COLOR = /^\s*--color-([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/;
-const CSS_ALIAS = /^\s*--color-([a-z0-9-]+)\s*:\s*var\(--color-([a-z0-9-]+)\)\s*;/;
 
 /** "roomDeep" -> "room-deep". */
 export const kebab = (name: string): string => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -18,16 +17,6 @@ export function parseCssColors(css: string): TokenMap {
   for (const line of css.split(/\r?\n/)) {
     const m = CSS_COLOR.exec(line);
     if (m?.[1] && m[2]) out.set(m[1], m[2].toUpperCase());
-  }
-  return out;
-}
-
-/** `--color-<name>: var(--color-<other>);` declarations. */
-export function parseCssAliases(css: string): TokenMap {
-  const out: TokenMap = new Map();
-  for (const line of css.split(/\r?\n/)) {
-    const m = CSS_ALIAS.exec(line);
-    if (m?.[1] && m[2]) out.set(m[1], m[2]);
   }
   return out;
 }

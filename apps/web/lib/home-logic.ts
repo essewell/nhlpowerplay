@@ -133,5 +133,3 @@ export function streakText(streak: number): string {
   if (!Number.isInteger(streak) || streak < 1) return t("home.streak.none");
   return t("home.streak", { n: streak });
 }
-
-export type DailyStatus = "fresh" | "resume" | "done";

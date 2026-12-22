@@ -1,6 +1,6 @@
 /**
  * Data layer: fetches the exported JSON, validates it with the engine parsers, caches in memory and
- * builds the rating indexes once. Nothing here throws to the UI: every failure is a Result / Loadable.
+ * builds the rating indexes once. Nothing here throws to the UI: every failure is a Result.
  *
  * Ownership: a DataSource holds mutable caches (promises). Create one per execution context; the
  * main thread uses `defaultSource()`, the run worker builds its own from the base URL it is sent.
@@ -13,8 +13,6 @@ import {
   parsePlaymakerRatings, parseScenario, parseSchedule, parseShooterRatings,
   type BaseRatesFile, type EndlessIndexFile, type Scenario, type ScheduleFile,
 } from "@powerplay/engine/schema.ts";
-import type { Loadable, ScenarioView } from "./contracts.ts";
-import { toScenarioView } from "./view.ts";
 
 /** Where the exported JSON is served from (`pnpm data:sync` fills apps/web/public/data). */
 export const DATA_BASE: string = process.env.NEXT_PUBLIC_DATA_BASE ?? "/data";
@@ -145,15 +143,4 @@ let main: DataSource | null = null;
 export function defaultSource(): DataSource {
   main ??= createDataSource({ base: DATA_BASE, fetchFn: (url) => fetch(url) });
   return main;
-}
-
-/** Result -> Loadable ("empty" is for the caller to produce when a lookup finds nothing). */
-export function toLoadable<T>(r: Result<T>): Loadable<T> {
-  return r.ok ? { status: "ready", value: r.value } : { status: "error", message: r.error };
-}
-
-/** Scenario view for the UI. Never rejects. */
-export async function loadScenarioView(id: string, source: DataSource = defaultSource()): Promise<Loadable<ScenarioView>> {
-  const sc = await source.scenario(id);
-  return sc.ok ? { status: "ready", value: toScenarioView(sc.value) } : { status: "error", message: sc.error };
 }
