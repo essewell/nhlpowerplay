@@ -25,24 +25,53 @@ export function formatMmSs(totalSeconds: number): string | null {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-/** "m:ss left" from the period length minus elapsed; null when the clock is not a real reading. O(1). */
-export function clockLeftText(period: number, elapsedS: number, gameType: GameType = DEFAULT_GAME_TYPE): string | null {
+/** Seconds left in the period; null when the clock is not a real reading. O(1). */
+export function secondsLeft(period: number, elapsedS: number, gameType: GameType = DEFAULT_GAME_TYPE): number | null {
   const len = periodLengthS(period, gameType);
-  if (!len.ok) return null;
-  if (!Number.isInteger(elapsedS) || elapsedS < 0) return null;
-  const clock = formatMmSs(len.value - elapsedS);
-  return clock === null ? null : t("home.daily.clock", { clock });
+  if (!len.ok || !Number.isInteger(elapsedS) || elapsedS < 0 || elapsedS > len.value) return null;
+  return len.value - elapsedS;
 }
 
-/** "5-on-4" from the scenario's strength. O(1). */
-export function strengthText(strength: ScenarioView["strength"]): string {
-  return t("home.daily.strength", { pp: strength.pp, pk: strength.pk });
+const LAST_REGULATION_PERIOD = 3;
+const NAMED_PERIODS = 6;
+/** "the third", "overtime", "double overtime", "overtime number 4". O(1). */
+export function periodWords(period: number): string {
+  if (period <= LAST_REGULATION_PERIOD || period <= NAMED_PERIODS) return t(`home.period.${period as 1 | 2 | 3 | 4 | 5 | 6}`);
+  return t("home.period.more", { n: period - LAST_REGULATION_PERIOD });
 }
 
-/** "Stanley Cup Final · Game 1" style line; null when there is no stage label (game number alone is not shown). O(1). */
-export function stageLine(stageText: string | null, gameNumber: number | null): string | null {
-  if (stageText === null) return null;
-  return gameNumber === null ? stageText : t("home.daily.stage", { stageName: stageText, gameNumber });
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"] as const;
+const numberWord = (n: number): string => NUMBER_WORDS[n] ?? String(n);
+
+/** The clock is part of the story late in the third, and whenever a period is about to end. */
+const LATE_THIRD_S = 600;
+const LATE_ANY_S = 120;
+
+/**
+ * The situation in one line, from the data alone: "Tied 3-3 in overtime", "Down one, 4:12 left in the third",
+ * "Up one in the second", "Scoreless in the first". A clock that is not a real reading is left out. O(1).
+ */
+export function situationHeadline(view: Pick<ScenarioView, "score" | "period" | "clockElapsedS" | "gameType">): string {
+  const { pp, pk } = view.score;
+  const lead = pp > pk ? t("home.lead.up", { n: numberWord(pp - pk) })
+    : pp < pk ? t("home.lead.down", { n: numberWord(pk - pp) })
+      : pp === 0 ? t("home.lead.scoreless") : t("home.lead.tied", { pp, pk });
+  const left = secondsLeft(view.period, view.clockElapsedS, view.gameType);
+  const period = periodWords(Math.max(1, view.period));
+  const late = left !== null && (left <= LATE_ANY_S || (view.period === LAST_REGULATION_PERIOD && left <= LATE_THIRD_S));
+  const clock = late ? formatMmSs(left) : null;
+  return clock === null ? t("home.headline", { lead, period }) : t("home.headline.clock", { lead, clock, period });
+}
+
+/** Who you coach and who you face, with the stage of the game when it is known. O(1). */
+export function matchupLine(view: Pick<ScenarioView, "teams" | "strength" | "stageText" | "gameNumber">): string {
+  const stage = view.stageText === null ? null
+    : view.gameNumber === null ? t("home.stage", { stageName: view.stageText })
+      : t("home.stage.game", { stageName: view.stageText, gameNumber: view.gameNumber });
+  const matchup = t("home.matchup", {
+    pp: view.teams.pp, pk: view.teams.pk, ppSkaters: view.strength.pp, pkSkaters: view.strength.pk,
+  });
+  return stage === null ? matchup : `${matchup} ${stage}`;
 }
 
 /**
@@ -66,12 +95,21 @@ export function untilNextDaily(now: Date): { h: number; m: number } {
 const MS_PER_DAY = 24 * MINUTES_PER_HOUR * MS_PER_MINUTE;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** The calendar day before `date` (YYYY-MM-DD); null if malformed. Pure calendar math in UTC, so no DST. O(1). */
-export function previousDate(date: string): string | null {
+const utcMs = (date: string): number | null => {
   const m = ISO_DATE.exec(date);
-  if (m === null) return null;
-  const prev = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - MS_PER_DAY);
-  return prev.toISOString().slice(0, 10);
+  return m === null ? null : Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+};
+
+/** The calendar day `days` after `date` (YYYY-MM-DD); null if malformed. Pure calendar math in UTC, so no DST. O(1). */
+export function shiftDate(date: string, days: number): string | null {
+  const ms = utcMs(date);
+  return ms === null ? null : new Date(ms + days * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+/** Day of the week, Monday 0 .. Sunday 6; null if malformed. O(1). */
+export function weekdayIndex(date: string): number | null {
+  const ms = utcMs(date);
+  return ms === null ? null : (new Date(ms).getUTCDay() + 6) % 7;
 }
 
 /**
@@ -81,37 +119,19 @@ export function previousDate(date: string): string | null {
  */
 export function dailyStreak(played: readonly string[], today: string): number {
   const set = new Set(played);
-  let day: string | null = set.has(today) ? today : previousDate(today);
+  let day: string | null = set.has(today) ? today : shiftDate(today, -1);
   let n = 0;
   while (day !== null && set.has(day)) {
     n += 1;
-    day = previousDate(day);
+    day = shiftDate(day, -1);
   }
   return n;
 }
 
-/** Streak copy: "{n}-day streak" for n >= 1, the "start a streak" prompt for anything else. O(1). */
+/** "4-day streak", or "No streak yet" for anything below one. O(1). */
 export function streakText(streak: number): string {
   if (!Number.isInteger(streak) || streak < 1) return t("home.streak.none");
   return t("home.streak", { n: streak });
-}
-
-/**
- * The Home footer line. A played Daily always counts today (even if history was lost), so the "start a
- * streak" prompt shows only when the streak is 0 and today's Daily is not played. O(n).
- */
-export function streakLine(played: readonly string[], today: string, todayPlayed: boolean): string {
-  const streak = dailyStreak(todayPlayed ? [...played, today] : played, today);
-  return streakText(streak);
-}
-
-/**
- * Split the wordmark at its second capital so the second half can take the accent colour
- * ("PowerPlay" -> ["Power", "Play"]). A name with one capital stays whole. O(n).
- */
-export function splitWordmark(name: string): [string, string] {
-  const i = name.slice(1).search(/[A-Z]/);
-  return i < 0 ? [name, ""] : [name.slice(0, i + 1), name.slice(i + 1)];
 }
 
 export type DailyStatus = "fresh" | "resume" | "done";

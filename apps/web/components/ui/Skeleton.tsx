@@ -29,7 +29,7 @@ export function Skeleton({
 export function SkeletonBlock({
   width,
   height,
-  radius = 6,
+  radius = 4,
   className,
   style,
 }: {

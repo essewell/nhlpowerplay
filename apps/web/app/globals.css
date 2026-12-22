@@ -1,68 +1,230 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Source of truth: docs/DESIGN.md (Tokens table).
- * test/tokens.test.ts fails if any colour here drifts from that table.
+ * The rink's own paint, mirrored from lib/stage/paint.ts and lib/share/grade-art.ts (docs/DIRECTION.md).
+ * test/tokens.test.ts fails if a colour here is not one of theirs, or drifts from it.
  */
-@theme {
-  --color-bg: #0B1220;
-  --color-surface: #131C2E;
-  --color-surface-sunk: #0F1828;
-  --color-border: #26324A;
-  --color-text: #EEF3F7;
-  --color-text-muted: #B7C3D3;
-  --color-accent: #FF8A2B;
-  --color-on-accent: #1A0E04;
-  --color-pp: #9CCBFF;
-  --color-pp-fill: #13305A;
-  --color-pk: #5E6B7D;
-  --color-ice: #DCE6EF;
-  --color-rink-red: #C8102E;
-  --color-blue-line: #2F6FD6;
-  --color-grade-best: #2E9E6B;
-  --color-grade-close: #E8C547;
-  --color-grade-costly: #E07A2E;
-  --color-grade-miss: #8E1F35;
-  --color-text-soft: #D5DEE9;
-  --color-border-strong: #3A4A66;
-  --color-surface-raised: #1E2A40;
-  --color-accent-sunk: #2A1C10;
-  --color-on-accent-sunk: #FFD9B8;
-  --color-pk-team: #8593A6;
-  --color-on-grade-close: #1A1404;
-  --color-skeleton: #1A2438;
-  --color-accent-on-light: #C2560E;
+@theme static {
+  --color-room: #122C86;
+  --color-room-deep: #0B1C5C;
+  --color-room-lit: #1D3FAE;
+  --color-casing: #0E2470;
+  --color-ice: #F3F8FA;
+  --color-ice-shade: #D5E4EC;
+  --color-line: #D3202E;
+  --color-blue: #1C49C2;
+  --color-kick: #FFC61A;
+  --color-kick-deep: #D99400;
+  --color-board: #FBFBF6;
+  --color-board-shade: #C9D3DC;
+  --color-ink: #0A1238;
+  --color-kill: #2A5BE0;
+  --color-steel: #C8D2DC;
+  --color-steel-deep: #7D8B9C;
+  --color-lamp-off: #6E0E18;
+  --color-lamp-on: #FF2B3A;
 
-  /* DESIGN.md: tooltips only */
-  --shadow-pop: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --color-grade-best: #1FA971;
+  --color-grade-close: #FFC61A;
+  --color-grade-costly: #F07A24;
+  --color-grade-miss: #D3202E;
 
-  /* DESIGN.md: radii 10 / 12 / 14 / 16 / 22 */
-  --radius-sm: 10px;
-  --radius-md: 12px;
-  --radius-lg: 14px;
-  --radius-xl: 16px;
-  --radius-sheet: 22px;
-  /* DESIGN.md v2: 6 chips + Estimate tag, 8 thumbnails, 18 Home Daily card, 20 Results banner, 999 pills */
-  --radius-chip: 6px;
-  --radius-thumb: 8px;
-  --radius-card: 18px;
-  --radius-banner: 20px;
-  --radius-pill: 999px;
+  /* 4 px small parts, 10 px panels; full round only for pegs, puck and lamp (rounded-full). */
+  --radius-part: 4px;
+  --radius-panel: 10px;
 
-  /* DESIGN.md: touch targets >= 44 px */
   --spacing-touch: 44px;
 
-  --font-display: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
-  --font-body: var(--font-ibm-plex-sans), system-ui, sans-serif;
+  --font-sans: var(--font-archivo), "Arial Nova", Arial, sans-serif;
+
+  /* Things slide on pegs: fast start, soft stop. */
+  --ease-peg: cubic-bezier(0.2, 0.9, 0.25, 1);
+
+  /*
+   * Old names that components/play still uses, pointed at the new paint.
+   * Delete this block when nothing in components/play mentions them (test/tokens.test.ts lists them).
+   */
+  --color-bg: var(--color-room);
+  --color-surface: var(--color-room-lit);
+  --color-surface-sunk: var(--color-room-deep);
+  --color-surface-raised: var(--color-blue);
+  --color-border: var(--color-ink);
+  --color-border-strong: var(--color-steel-deep);
+  --color-text: var(--color-board);
+  --color-text-muted: var(--color-steel);
+  --color-text-soft: var(--color-ice-shade);
+  --color-accent: var(--color-kick);
+  --color-accent-sunk: var(--color-casing);
+  --color-on-accent: var(--color-ink);
+  --color-on-accent-sunk: var(--color-kick);
+  --color-pp: var(--color-kick);
+  --color-pp-fill: var(--color-ink);
+  --color-pk: var(--color-kill);
+  --color-pk-team: var(--color-kill);
+  --color-rink-red: var(--color-line);
+  --color-blue-line: var(--color-blue);
+  --color-skeleton: var(--color-casing);
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 10px;
+  --radius-sheet: 10px;
+  --radius-chip: 4px;
+  --radius-thumb: 4px;
+  --radius-card: 10px;
+  --radius-pill: 4px;
+  --shadow-pop: 4px 4px 0 var(--color-ink);
+  --font-display: var(--font-sans);
+  --font-body: var(--font-sans);
 }
 
-/* DESIGN.md v2: rink corners are 40 40 8 8 (top corners round, bottom nearly square) */
+/* The percentile peg slides to its mark once, from the bad end. */
+@keyframes peg-in {
+  from {
+    left: 0;
+  }
+}
+
 @utility rounded-rink {
   border-radius: 40px 40px 8px 8px;
 }
 
-body {
-  background-color: var(--color-bg);
-  color: var(--color-text);
-  font-family: var(--font-body);
+/* Headlines, the clock, big numbers: the wide cut of Archivo. Size is set by the caller. */
+@utility type-wide {
+  font-stretch: 125%;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+
+/* Numbers that change or line up in columns. */
+@utility tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* 3 px white between two rings of ink, so it reads on cobalt, on white boards and on yellow. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 7px var(--color-ink);
+  }
+}
+
+/*
+ * Enamel key: flat face, ink keyline, 4 px hard bottom edge that goes when it is pressed.
+ * Yellow by default; add key-blue for the quieter one. The margin keeps the edge inside the layout.
+ */
+@utility key {
+  display: inline-flex;
+  min-height: 56px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 4px;
+  padding: 6px 26px;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-part);
+  background: var(--key-face, var(--color-kick));
+  color: var(--key-text, var(--color-ink));
+  box-shadow: 0 4px 0 var(--color-ink);
+  font-stretch: 118%;
+  font-weight: 800;
+  font-size: 19px;
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: transform 90ms var(--ease-peg), box-shadow 90ms var(--ease-peg);
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      transform: translateY(1px);
+      box-shadow: 0 3px 0 var(--color-ink);
+    }
+  }
+  &:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--color-ink);
+  }
+  &:disabled {
+    --key-face: var(--color-casing);
+    --key-text: var(--color-steel);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+}
+@utility key-blue {
+  --key-face: var(--color-room-lit);
+  --key-text: var(--color-board);
+}
+@utility key-small {
+  min-height: 48px;
+  padding: 4px 18px;
+  font-size: 16px;
+}
+
+/* A flat enamel plate with the ink keyline every tin part has. */
+@utility plate {
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-panel);
+  background: var(--color-room-lit);
+}
+@utility plate-deep {
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-panel);
+  background: var(--color-room-deep);
+}
+
+/*
+ * The near boards: red cap rail, white dasher, yellow kickplate. What a page has to say is printed here, in ink.
+ * One per screen.
+ */
+@utility boards {
+  border-top: 7px solid var(--color-line);
+  border-bottom: 12px solid var(--color-kick);
+  background: var(--color-board);
+  color: var(--color-ink);
+  box-shadow: 0 -2px 0 var(--color-ink), 0 2px 0 var(--color-ink);
+}
+
+/* Links inside running text. */
+@utility text-link {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  @media (hover: hover) {
+    &:hover {
+      color: var(--color-kick);
+    }
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--color-room);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--color-room);
+    color: var(--color-board);
+    font-family: var(--font-sans);
+    font-weight: 450;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: var(--color-kick);
+    color: var(--color-ink);
+  }
 }

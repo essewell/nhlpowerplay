@@ -4,14 +4,14 @@ import type { CopyKey } from "../../../lib/copy.ts";
 import { splitTemplate } from "../logic.ts";
 
 /**
- * Visible stand-in for a launch value that is not set yet (lib/site.ts). Dashed amber outline so it
+ * Visible stand-in for a launch value that is not set yet (lib/site.ts). Dashed yellow outline so it
  * cannot be missed in review; docs/LAUNCH.md go/no-go needs these filled before launch.
  */
 export function TodoValue({ children }: { children: ReactNode }) {
   return (
     <mark
       data-todo="launch-value"
-      className="rounded-chip border border-dashed border-grade-close bg-transparent px-1.5 text-grade-close"
+      className="rounded-part border-2 border-dashed border-kick bg-transparent px-1.5 text-kick"
     >
       {children}
     </mark>

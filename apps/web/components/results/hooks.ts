@@ -5,15 +5,18 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { GradeReport, Mode, RunSnapshot } from "../../lib/contracts.ts";
-import { pickDaily } from "../../lib/daily.ts";
+import { pickDaily, vancouverDate } from "../../lib/daily.ts";
 import { defaultSource } from "../../lib/data.ts";
-import { gradeRun } from "../../lib/grader-stub.ts";
+import { gradeRun } from "../../lib/grade/client.ts";
+import { historyEntry, recordRun } from "../../lib/history.ts";
 import { classifyStored, type StoredAccess } from "../../lib/results-logic.ts";
 import { browserStore } from "../../lib/run/browser.ts";
 import { readRun } from "../../lib/run/persistence.ts";
 
-const LOADING_REPORT: GradeReport = { status: "loading", grades: null, percentile: null, looksLike: null, approx: false };
-const ERROR_REPORT: GradeReport = { status: "error", grades: null, percentile: null, looksLike: null, approx: false };
+const blank = (status: "loading" | "error"): GradeReport =>
+  ({ status, reviews: [], percentile: null, yourLossPts: 0, typicalLossPts: 0, benches: 0 });
+const LOADING_REPORT = blank("loading");
+const ERROR_REPORT = blank("error");
 
 /** Grade the finished run; `retry` re-runs the grader after an error. */
 export function useGrade(run: RunSnapshot): [GradeReport, () => void] {
@@ -40,6 +43,16 @@ export function useGrade(run: RunSnapshot): [GradeReport, () => void] {
     setAttempt((n) => n + 1);
   };
   return [report, retry];
+}
+
+/** Put the finished run in this device's history as soon as its report settles (a later, better report refreshes it). */
+export function useRecordRun(run: RunSnapshot, report: GradeReport): void {
+  useEffect(() => {
+    if (report.status === "loading") return;
+    if (!recordRun(browserStore(), historyEntry(run, report, vancouverDate(new Date())))) {
+      console.warn("PowerPlay: this result could not be saved on the device");
+    }
+  }, [run, report]);
 }
 
 /** The Daily number of `date` (position in the schedule); null for Endless, while loading, or if the data is unreadable. */

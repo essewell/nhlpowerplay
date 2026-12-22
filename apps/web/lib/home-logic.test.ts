@@ -2,58 +2,69 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { vancouverDate } from "./daily.ts";
 import {
-  clockLeftText, dailyStreak, formatMmSs, previousDate, splitWordmark, stageLine, streakLine, streakText, strengthText,
-  untilNextDaily,
+  dailyStreak, formatMmSs, matchupLine, periodWords, secondsLeft, shiftDate, situationHeadline, streakText, untilNextDaily,
+  weekdayIndex,
 } from "./home-logic.ts";
 
-test("clockLeftText: regulation period, elapsed 600 of 1200 -> 10:00 left", () => {
-  assert.equal(clockLeftText(2, 600, 3), "10:00 left");
+const at = (pp: number, pk: number, period: number, clockElapsedS: number, gameType: 2 | 3 = 3) =>
+  situationHeadline({ score: { pp, pk }, period, clockElapsedS, gameType });
+
+test("situationHeadline: tied, up and down, in the words of the game", () => {
+  assert.equal(at(3, 3, 4, 100), "Tied 3-3 in overtime");
+  assert.equal(at(1, 2, 3, 948), "Down one, 4:12 left in the third");
+  assert.equal(at(2, 1, 2, 300), "Up one in the second");
+  assert.equal(at(1, 4, 1, 0), "Down three in the first");
 });
 
-test("clockLeftText edge: elapsed 0 is a full period, elapsed at the end is 0:00", () => {
-  assert.equal(clockLeftText(1, 0, 3), "20:00 left");
-  assert.equal(clockLeftText(3, 1200, 3), "0:00 left");
+test("situationHeadline edge: 0-0 is scoreless, not tied 0-0", () => assert.equal(at(0, 0, 1, 200), "Scoreless in the first"));
+
+test("situationHeadline edge: the clock shows in the last ten of the third and the last two of any period", () => {
+  assert.equal(at(1, 1, 3, 599), "Tied 1-1 in the third");
+  assert.equal(at(1, 1, 3, 600), "Tied 1-1, 10:00 left in the third");
+  assert.equal(at(1, 1, 1, 1079), "Tied 1-1 in the first");
+  assert.equal(at(1, 1, 1, 1080), "Tied 1-1, 2:00 left in the first");
+  assert.equal(at(1, 1, 3, 1200), "Tied 1-1, 0:00 left in the third");
 });
 
-test("clockLeftText edge: playoff overtime is a full 20:00 period, regular-season overtime is shorter", () => {
-  assert.equal(clockLeftText(4, 0, 3), "20:00 left");
-  assert.notEqual(clockLeftText(4, 0, 2), "20:00 left");
+test("situationHeadline edge: extra overtimes have names, then numbers", () => {
+  assert.equal(at(2, 2, 5, 10), "Tied 2-2 in double overtime");
+  assert.equal(at(2, 2, 6, 10), "Tied 2-2 in triple overtime");
+  assert.equal(at(2, 2, 7, 10), "Tied 2-2 in overtime number 4");
 });
 
-test("clockLeftText edge: seconds are zero padded", () => {
-  assert.equal(clockLeftText(1, 1141, 3), "0:59 left");
-  assert.equal(clockLeftText(1, 1139, 3), "1:01 left");
+test("situationHeadline edge: regular-season overtime is five minutes long", () =>
+  assert.equal(at(2, 2, 4, 200, 2), "Tied 2-2, 1:40 left in overtime"));
+
+test("situationHeadline edge: a clock that cannot be real is left out, a double-digit gap uses digits", () => {
+  assert.equal(at(1, 2, 3, 1300), "Down one in the third");
+  assert.equal(at(1, 2, 3, 900.5), "Down one in the third");
+  assert.equal(at(12, 1, 2, 0), "Up 11 in the second");
 });
 
-test("clockLeftText edge: defaults to a playoff game when the type is unknown", () => {
-  assert.equal(clockLeftText(5, 0), "20:00 left");
+test("matchupLine: who you coach, the strength, and the stage when it is known", () => {
+  const v = { teams: { pp: "AAA", pk: "BBB" }, strength: { pp: 5, pk: 4 }, stageText: "Final", gameNumber: 4 };
+  assert.equal(matchupLine(v), "You coach AAA, 5-on-4 against BBB. Final, Game 4.");
+  assert.equal(matchupLine({ ...v, gameNumber: null }), "You coach AAA, 5-on-4 against BBB. Final.");
+  assert.equal(matchupLine({ ...v, stageText: null }), "You coach AAA, 5-on-4 against BBB.");
 });
 
-test("clockLeftText edge: nonsense clocks give null, never a made-up time", () => {
-  assert.equal(clockLeftText(1, 1201, 3), null, "elapsed past the end");
-  assert.equal(clockLeftText(1, -1, 3), null);
-  assert.equal(clockLeftText(0, 10, 3), null, "no period 0");
-  assert.equal(clockLeftText(1, 12.5, 3), null);
-  assert.equal(clockLeftText(5, 0, 2), null, "regular season has no period 5");
+test("secondsLeft edge: nonsense clocks give null, never a made-up time", () => {
+  assert.equal(secondsLeft(2, 600, 3), 600);
+  assert.equal(secondsLeft(5, 0), 1200, "defaults to a playoff game");
+  assert.equal(secondsLeft(1, 1201, 3), null);
+  assert.equal(secondsLeft(1, -1, 3), null);
+  assert.equal(secondsLeft(0, 10, 3), null);
+  assert.equal(secondsLeft(5, 0, 2), null, "regular season has no period 5");
 });
+
+test("periodWords covers every named period", () =>
+  assert.deepEqual([1, 2, 3, 4].map(periodWords), ["the first", "the second", "the third", "overtime"]));
 
 test("formatMmSs: whole seconds only", () => {
   assert.equal(formatMmSs(0), "0:00");
   assert.equal(formatMmSs(683), "11:23");
   assert.equal(formatMmSs(Number.NaN), null);
   assert.equal(formatMmSs(-1), null);
-});
-
-test("strengthText: 5-on-4 and 4-on-3", () => {
-  assert.equal(strengthText({ pp: 5, pk: 4 }), "5-on-4");
-  assert.equal(strengthText({ pp: 4, pk: 3 }), "4-on-3");
-});
-
-test("stageLine: stage plus game number, stage alone, nothing", () => {
-  assert.equal(stageLine("Playoffs", 3), "Playoffs · Game 3");
-  assert.equal(stageLine("Final", null), "Final");
-  assert.equal(stageLine(null, 3), null, "a bare game number is not a stage line");
-  assert.equal(stageLine(null, null), null);
 });
 
 test("untilNextDaily: 18:00 Pacific on an ordinary day -> 6h 0m", () => {
@@ -85,19 +96,10 @@ test("untilNextDaily edge: fall-back day (2024-11-03) is 25 hours long", () => {
 
 test("streakText: counts shown, zero/invalid falls back to the prompt", () => {
   assert.equal(streakText(4), "4-day streak");
-  assert.equal(streakText(0), "Start a streak: play today's Daily.");
-  assert.equal(streakText(-2), "Start a streak: play today's Daily.");
-  assert.equal(streakText(1.5), "Start a streak: play today's Daily.");
+  assert.equal(streakText(0), "No streak yet");
+  assert.equal(streakText(-2), "No streak yet");
+  assert.equal(streakText(1.5), "No streak yet");
 });
-
-test("splitWordmark: two-part name splits at the second capital; others stay whole", () => {
-  assert.deepEqual(splitWordmark("PowerPlay"), ["Power", "Play"]);
-  assert.deepEqual(splitWordmark("Power"), ["Power", ""]);
-  assert.deepEqual(splitWordmark(""), ["", ""]);
-  assert.deepEqual(splitWordmark("POWERPLAY"), ["P", "OWERPLAY"], "all caps splits after the first letter");
-});
-
-const NONE = "Start a streak: play today's Daily.";
 
 test("dailyStreak: happy path counts consecutive days ending today", () => {
   assert.equal(dailyStreak(["2024-05-01", "2024-05-02", "2024-05-03"], "2024-05-03"), 3);
@@ -144,18 +146,12 @@ test("dailyStreak edge: rollover at Vancouver midnight, not UTC midnight", () =>
   assert.equal(dailyStreak(played, vancouverDate(new Date("2024-05-04T07:00:00Z"))), 0);
 });
 
-test("previousDate: month, year, leap boundaries; malformed is null", () => {
-  assert.equal(previousDate("2024-03-01"), "2024-02-29");
-  assert.equal(previousDate("2024-01-01"), "2023-12-31");
-  assert.equal(previousDate("nope"), null);
-});
-
-test("streakLine: shows the count, and the prompt only when streak is 0 and today is unplayed", () => {
-  assert.equal(streakLine(["2024-05-02", "2024-05-03"], "2024-05-03", true), "2-day streak");
-  assert.equal(streakLine([], "2024-05-03", false), NONE);
-  assert.equal(streakLine(["2024-05-01"], "2024-05-03", false), NONE);
-});
-
-test("streakLine edge: today played with lost history never shows the prompt", () => {
-  assert.equal(streakLine([], "2024-05-03", true), "1-day streak");
+test("shiftDate and weekdayIndex: month, year and leap boundaries; Monday is 0; malformed is null", () => {
+  assert.equal(shiftDate("2024-03-01", -1), "2024-02-29");
+  assert.equal(shiftDate("2024-01-01", -1), "2023-12-31");
+  assert.equal(shiftDate("2024-12-30", 6), "2025-01-05");
+  assert.equal(shiftDate("nope", 1), null);
+  assert.equal(weekdayIndex("2024-05-06"), 0);
+  assert.equal(weekdayIndex("2024-05-05"), 6);
+  assert.equal(weekdayIndex("x"), null);
 });

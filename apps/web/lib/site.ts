@@ -21,25 +21,6 @@ export const SITE_CONFIG: SiteConfig = {
   nhlApiDocsUrl: "https://github.com/Zmalski/NHL-API-Reference",
 };
 
-/**
- * Season range the data covers, supplied by the export (never typed). Strings so callers choose the
- * format: `firstSeason`/`lastSeason` like a season label, `firstYear`/`lastYear` like a plain year.
- */
-export interface SeasonRange {
-  readonly firstSeason: string;
-  readonly lastSeason: string;
-  readonly firstYear: string;
-  readonly lastYear: string;
-}
-
-/**
- * Season range for static pages. Returns undefined until lib/daily (data agent) provides it;
- * pages then omit the year phrase (PENDING_COPY "...noRange" variants).
- */
-export function getSeasonRange(): SeasonRange | undefined {
-  return undefined;
-}
-
 /** Format a YYYY-MM-DD legal date for display; null/invalid -> null so the page shows the placeholder. O(1). */
 export function formatLegalDate(iso: string | null): string | null {
   if (iso === null || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -51,8 +32,8 @@ export function formatLegalDate(iso: string | null): string | null {
 /** Where "Take the bench" on How it works goes: today's Daily. */
 export const HOW_CTA_HREF = "/play/daily";
 
-/** = --color-bg in globals.css; used for the browser theme colour and the PWA manifest. */
-export const THEME_COLOR = "#0B1220";
+/** = --color-room in globals.css; used for the browser theme colour and the PWA manifest. */
+export const THEME_COLOR = "#122C86";
 
 /**
  * Same rule as next.config.ts: Netlify sets CONTEXT ("production", "deploy-preview", ...).

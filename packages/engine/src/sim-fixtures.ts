@@ -6,13 +6,13 @@
  * Pure builders: each call returns a fresh RunInput (no shared mutable objects), so tests may
  * mutate what they get. Stateless; safe anywhere.
  */
-import { PENALTY_S, PERIOD_LENGTH_S, SHOT_OPTIONS } from "./constants.ts";
+import { PENALTY_S, PERIOD_LENGTH_S, SHOT_OPTIONS, type KillStyle } from "./constants.ts";
 import type { BaseRateRow, Goalie } from "./likelihood.ts";
 import type {
   Clock, GameType, Penalty, PenaltyKind, PkSkater, PpFormationName, PpSkater, RunInput, Score,
 } from "./sim-types.ts";
 
-export interface FixtureOpts { seed?: number; askEveryTouch?: boolean; formation?: PpFormationName }
+export interface FixtureOpts { seed?: number; askEveryTouch?: boolean; formation?: PpFormationName; kill?: KillStyle }
 
 const DEFAULT_SEED = 12345;
 const REG: GameType = 2;
@@ -89,7 +89,8 @@ function build(spec: Spec, o: FixtureOpts): RunInput {
     pp: { skaters: synthPp(spec.pp) },
     pk: { skaters: synthPk(spec.pk), goalie: synthGoalie() },
     rates: synthRates(),
-    settings: { askEveryTouch: o.askEveryTouch ?? false, formation: o.formation ?? spec.formation ?? "umbrella" },
+    settings: { askEveryTouch: o.askEveryTouch ?? false, formation: o.formation ?? spec.formation ?? "umbrella",
+      ...(o.kill !== undefined ? { kill: o.kill } : {}) },
   };
 }
 

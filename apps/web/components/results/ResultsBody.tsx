@@ -1,116 +1,132 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import type { Mode, RunSnapshot } from "../../lib/contracts.ts";
-import { t } from "../../lib/copy.ts";
+import { useCallback, useMemo } from "react";
+import type { GradeReport, Mode, RunSnapshot } from "../../lib/contracts.ts";
+import { ordinal, t } from "../../lib/copy.ts";
+import { situationHeadline } from "../../lib/home-logic.ts";
 import {
-  eyebrowText, matchKey, matchText, playHref, realBenchView, selectBanner, shareText, summarizeRun,
-  type BannerTone, type MatchKey,
+  luckSentence, percentileValue, playHref, pointsText, realBenchLine, resultWord, selectBanner, shareText, summarizeRun,
 } from "../../lib/results-logic.ts";
+import type { CardData } from "../../lib/share/card.ts";
+import { endingScene, posterCamera } from "../../lib/share/scenes.ts";
+import type { Viewport } from "../../lib/stage/camera.ts";
+import type { Ctx } from "../../lib/stage/paint.ts";
+import { paintScene } from "../../lib/stage/scene.ts";
 import { Button } from "../ui/Button.tsx";
-import { Card } from "../ui/Card.tsx";
-import { cx, FOCUS_RING } from "../ui/cx.ts";
-import { GradeSection } from "./GradeSection.tsx";
-import { useDailyNumber, useGrade } from "./hooks.ts";
+import { cx } from "../ui/cx.ts";
+import { RinkCanvas } from "../ui/RinkCanvas.tsx";
+import { SiteHeader } from "../ui/SiteHeader.tsx";
+import { SkeletonBlock } from "../ui/Skeleton.tsx";
+import { StateCard } from "../ui/StateCard.tsx";
+import { FilmRoom } from "./FilmRoom.tsx";
+import { useDailyNumber, useGrade, useRecordRun } from "./hooks.ts";
+import { PercentileScale } from "./PercentileScale.tsx";
+import { ShareButton } from "./ShareButton.tsx";
 
-const BANNER_SHELL: Record<BannerTone, string> = {
-  scored: "border-accent bg-accent text-on-accent",
-  held: "border-border bg-surface text-text",
-  shorthanded: "border-border bg-surface text-text",
-};
-const BANNER_EYEBROW: Record<BannerTone, string> = {
-  scored: "",
-  held: "text-text-muted",
-  shorthanded: "text-text-muted",
-};
-const BANNER_SUB: Record<BannerTone, string> = {
-  scored: "",
-  held: "text-text-soft",
-  shorthanded: "text-text-soft",
-};
-const MATCH_TONE: Record<MatchKey, string> = {
-  same: "text-pp",
-  better: "text-accent",
-  worse: "text-text",
-  bothMissed: "text-text-muted",
-};
+/** "Shorthanded goal against" needs a smaller cut than "Goal". */
+const LONG_TITLE = 12;
 
-function ShareButton({ enabledText }: { enabledText: (url: string) => string | null }) {
-  const [copied, setCopied] = useState(false);
-  const share = (): void => {
-    const text = enabledText(window.location.origin);
-    if (text === null) return;
-    navigator.clipboard.writeText(text).then(
-      () => setCopied(true),
-      (e: unknown) => console.warn(`PowerPlay: could not copy the result: ${e instanceof Error ? e.message : String(e)}`),
+function Coach({ report }: { report: GradeReport }) {
+  const pct = percentileValue(report.percentile);
+  if (report.status === "loading") {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-4">
+        <p className="m-0 text-steel" role="status">{t("results.loading")}</p>
+        <SkeletonBlock className="h-[88px] w-full" />
+        <SkeletonBlock className="h-[132px] w-full" radius={10} />
+      </div>
     );
-  };
+  }
+  if (pct === null) return <p className="m-0 text-steel">{t("results.percentile.none")}</p>;
   return (
-    <Button onClick={share} disabled={enabledText("") === null}>
-      <span aria-live="polite">{copied ? t("results.share.copied") : t("results.cta.share")}</span>
-    </Button>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+        <span className="type-wide tnum text-[clamp(64px,21vw,84px)] leading-[0.82] lg:text-[128px]">{ordinal(pct)}</span>
+        <h2 className="type-wide m-0 text-[22px] lg:text-[28px]">{t("results.percentile.title")}</h2>
+      </div>
+      <PercentileScale value={pct} />
+      <p className="tnum m-0 text-steel">
+        {report.benches > 0
+          ? t("results.percentile.sub", { pct, benches: report.benches.toLocaleString("en-CA") })
+          : t("results.percentile.subPlain", { pct })}{" "}
+        {t("results.percentile.loss", { yours: pointsText(report.yourLossPts), typical: pointsText(report.typicalLossPts) })}
+      </p>
+    </div>
   );
 }
 
 /**
- * The finished-run Results screen (COPY.md 4.4, v2 canvas): banner, real bench, calls and grades, tiles,
- * actions. Reads only the run snapshot, the scenario view and the GradeReport.
+ * A finished run, in this order: what happened, how you coached, decisions apart from luck, what the real bench did,
+ * then the film room. Reads only the run snapshot, the scenario view and the GradeReport.
  */
 export function ResultsBody({ mode, run }: { mode: Mode; run: RunSnapshot }) {
+  const [report, retry] = useGrade(run);
+  useRecordRun(run, report);
+  const dailyNumber = useDailyNumber(mode, run.date);
+
   const summary = summarizeRun(run);
   const banner = selectBanner(summary);
-  const scored = summary.ppGoals > 0;
-  const bench = realBenchView(run.scenario);
-  const match = matchKey(scored, run.scenario.realOutcome);
-  const dailyNumber = useDailyNumber(mode, run.date);
-  const [report, retry] = useGrade(run);
+  const headline = situationHeadline(run.scenario);
+  const luck = luckSentence(banner.ending, report);
+  const bench = realBenchLine(run.scenario, summary.ppGoals > 0);
+  const scene = useMemo(() => endingScene(run, selectBanner(summarizeRun(run)).ending), [run]);
+  const paint = useCallback((ctx: Ctx, vp: Viewport) => void paintScene(ctx, posterCamera(vp), vp, scene), [scene]);
 
-  const shareFor = (url: string): string | null => {
-    if (report.status !== "ready" || report.grades === null) return null;
-    const text = shareText({ n: dailyNumber, teams: run.scenario.teams, scored, grades: report.grades, url });
-    return text.ok ? text.value : null;
-  };
+  const grades = report.reviews.map((r) => r.grade);
+  const result = resultWord(banner.ending, summary.ppGoals);
+  const card: CardData = { scene, number: dailyNumber, headline, result, grades, percentile: percentileValue(report.percentile) };
+  const context = { headline, pp: run.scenario.teams.pp, pk: run.scenario.teams.pk };
+  const settled = report.status !== "loading";
 
   return (
-    <main className="mx-auto flex w-full max-w-[390px] flex-1 flex-col gap-4 px-4 pb-5 pt-6">
-      <section className={cx("flex flex-col gap-1 rounded-banner border px-5 py-[21px]", BANNER_SHELL[banner.tone])}>
-        <div className={cx("text-[13px] font-semibold uppercase tracking-[0.08em]", BANNER_EYEBROW[banner.tone])}>
-          {eyebrowText(mode, dailyNumber, run.scenario.teams)}
+    <main className="flex w-full flex-col">
+      <SiteHeader />
+      <RinkCanvas paint={paint} label={banner.title} className="h-[230px] sm:h-[320px] lg:h-[400px]" />
+      <section className="boards relative">
+        <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-4 py-5 sm:px-6 lg:py-7">
+          <h1 className={cx("type-wide m-0", banner.title.length > LONG_TITLE ? "text-[clamp(34px,9.4vw,72px)]" : "text-[clamp(52px,15vw,112px)]")}>
+            {banner.title}
+          </h1>
+          <p className="tnum m-0 text-[17px] font-medium leading-snug lg:text-[19px]">
+            {banner.sub === "" ? null : `${banner.sub} `}
+            {dailyNumber === null ? t("results.context", context) : t("results.context.daily", { n: dailyNumber, ...context })}
+          </p>
         </div>
-        <h1 className="m-0 font-display text-[64px] font-bold uppercase leading-[0.95]">{banner.title}</h1>
-        <p className={cx("m-0 text-[15px] font-medium", BANNER_SUB[banner.tone])}>{banner.sub}</p>
       </section>
 
-      {bench !== null ? (
-        <Card padded={false} className="flex items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="text-xs text-text-muted">{t("results.realBench.label")}</div>
-            <div className="text-[15px] font-semibold">{bench.line}</div>
-            {bench.chain !== null ? <div className="text-xs text-text-muted">{bench.chain}</div> : null}
-          </div>
-          {match !== null ? (
-            <div className={cx("text-right font-display text-xl font-bold uppercase", MATCH_TONE[match])}>
-              {matchText(match)}
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-12 px-4 pt-8 sm:px-6 lg:gap-16 lg:pt-12">
+        {report.status === "error" ? (
+          <StateCard
+            kind="error"
+            size="screen"
+            title={t("results.error.title")}
+            body={t("results.error.body")}
+            action={{ label: t("results.error.cta"), onClick: retry }}
+          />
+        ) : null}
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16">
+          {report.status === "error" ? null : <Coach report={report} />}
+          <div className="flex flex-col gap-5">
+            {luck === null ? null : <p className="type-wide m-0 text-[24px] leading-[1.12] lg:text-[32px]">{luck}</p>}
+            {bench === null ? null : <p className="tnum m-0 text-[17px]">{bench}</p>}
+            <div className="flex flex-col gap-3 sm:max-w-[320px]">
+              {settled ? (
+                <ShareButton
+                  card={card}
+                  text={(url) => shareText({ mode, dailyNumber, headline, result, grades, percentile: report.percentile, url })}
+                />
+              ) : null}
+              <Button href={playHref("endless")} variant="secondary">
+                {t(mode === "endless" ? "results.cta.again" : "results.cta.endless")}
+              </Button>
             </div>
-          ) : null}
-        </Card>
-      ) : null}
+          </div>
+        </div>
 
-      <GradeSection report={report} callCount={run.calls.length} onRetry={retry} />
-
-      {/* "Review my calls" is hidden until Step 5 builds the review screen. */}
-      <div className="mt-auto flex flex-col gap-2.5">
-        <ShareButton enabledText={shareFor} />
-        <Button href={playHref("endless")} variant="secondary">
-          {t("results.cta.endless")}
-        </Button>
-        <Link
-          href="/"
-          className={`flex min-h-touch items-center justify-center text-sm text-pp underline-offset-2 hover:text-white ${FOCUS_RING}`}
-        >
-          {t("a11y.backToHome")}
-        </Link>
+        {report.reviews.length > 0 ? <FilmRoom run={run} reviews={report.reviews} /> : null}
+        {settled && report.status !== "error" && report.reviews.length === 0 ? (
+          <StateCard kind="empty" body={t(run.calls.length === 0 ? "results.empty.noCalls" : "results.empty.noGrades")} />
+        ) : null}
       </div>
     </main>
   );

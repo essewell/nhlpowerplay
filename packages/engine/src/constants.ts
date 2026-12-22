@@ -38,9 +38,9 @@ export type SpotName = keyof typeof OZ_SPOTS;
 
 /** Pass completion: logit = B0 + DIST*d + LANE*laneThreat + PRESSURE*receiverThreat + SKILL*ln(playmakingMult). ASSUMPTION (fit on Big Data Cup). */
 export const PASS = {
-  B0: 3.2,
+  B0: 2.8,
   DIST_PER_FT: -0.035,
-  LANE: -2.4,
+  LANE: -2.8,
   PRESSURE: -1.1,
   SKILL: 1.0,
   LANE_SIGMA_FT: 4.0,     // width of a defender's stick-reach "shadow"
@@ -51,7 +51,7 @@ export const PASS = {
 
 /** Skating / carry: P(keeps the puck). ASSUMPTION. */
 export const SKATE = {
-  B0: 3.0,
+  B0: 2.7,
   DIST_PER_FT: -0.03,
   THREAT: -2.0,
   SKILL: 1.0,
@@ -84,15 +84,17 @@ export const ZONE_ACCURACY = {
 } as const;
 
 /** Game shot options -> play-by-play shotType keys used for base rates.
- * 'one-timer' is not a PBP shot type; it borrows slap/snap rates with a release bonus. ASSUMPTION. */
+ * 'one-timer' is not a PBP shot type; it borrows slap/snap rates with a release bonus. ASSUMPTION.
+ * `keepsLate`: share of the goalie's lateness still there when the puck leaves the stick (a one-timer
+ * keeps all of it, a wind-up lets him get set). ASSUMPTION — tune. */
 export const SHOT_OPTIONS = {
-  wrist: { dataKeys: ["wrist"], releaseMult: 1.0 },
-  snap: { dataKeys: ["snap"], releaseMult: 1.0 },
-  slap: { dataKeys: ["slap"], releaseMult: 1.0 },
-  backhand: { dataKeys: ["backhand"], releaseMult: 1.0 },
-  one_timer: { dataKeys: ["slap", "snap"], releaseMult: 1.15 },
-  tip: { dataKeys: ["tip-in", "deflected"], releaseMult: 1.0 },
-  wrap_around: { dataKeys: ["wrap-around"], releaseMult: 1.0 },
+  wrist: { dataKeys: ["wrist"], releaseMult: 1.0, keepsLate: 0.5 },
+  snap: { dataKeys: ["snap"], releaseMult: 1.0, keepsLate: 0.6 },
+  slap: { dataKeys: ["slap"], releaseMult: 1.0, keepsLate: 0.35 },
+  backhand: { dataKeys: ["backhand"], releaseMult: 1.0, keepsLate: 0.45 },
+  one_timer: { dataKeys: ["slap", "snap"], releaseMult: 1.0, keepsLate: 1 },
+  tip: { dataKeys: ["tip-in", "deflected"], releaseMult: 1.0, keepsLate: 0.9 },
+  wrap_around: { dataKeys: ["wrap-around"], releaseMult: 1.0, keepsLate: 0.3 },
 } as const;
 export type ShotOption = keyof typeof SHOT_OPTIONS;
 
@@ -119,14 +121,18 @@ export const REG_OT_BASE_SKATERS = 3;   // regular-season 3-on-3 OT (NHL ruleboo
 export const MAX_ACTIVE_PENALTIES_PER_SIDE = BASE_SKATERS - MIN_SKATERS;
 
 /** Named set plays: a pass to a spot, then a shot from there. Odds = pass p x shot pGoal.
- * Spots, shot types and aim points are ASSUMPTION — tune in playtesting. */
+ * Spots, shot types and aim points are ASSUMPTION — tune in playtesting. The cross-seam play goes to the
+ * circle AWAY from the carrier: `toSpot`/`corner` are written for a carrier on the left and mirror for a
+ * carrier on the right. Always read the spot through tempo.setPlayTarget, not from this table.
+ * `feedLogit`: added to the logit of the pass (a one-timer feed has to be in the wheelhouse; the net-front
+ * play is a low shot-pass that only has to reach a stick). ASSUMPTION — tune. */
 export const SET_PLAYS = {
-  point_one_timer: { label: "Point one-timer", toSpot: "point_middle", option: "one_timer", corner: "bottom_right" },
-  cross_seam_one_timer: { label: "Cross-seam one-timer", toSpot: "circle_top_right", option: "one_timer", corner: "top_left" },
-  bumper_one_timer: { label: "Bumper one-timer", toSpot: "bumper_slot", option: "one_timer", corner: "top_right" },
-  net_front_tip: { label: "Net-front tip", toSpot: "net_front", option: "tip", corner: "bottom_left" },
+  point_one_timer: { label: "Point one-timer", toSpot: "point_middle", option: "one_timer", corner: "bottom_right", feedLogit: 0.5 },
+  cross_seam_one_timer: { label: "Cross-seam one-timer", toSpot: "circle_top_right", option: "one_timer", corner: "top_right", feedLogit: -0.25 },
+  bumper_one_timer: { label: "Bumper one-timer", toSpot: "bumper_slot", option: "one_timer", corner: "top_right", feedLogit: -0.4 },
+  net_front_tip: { label: "Net-front tip", toSpot: "net_front", option: "tip", corner: "bottom_left", feedLogit: 0.9 },
 } as const satisfies Record<string, { label: string; toSpot: SpotName; option: ShotOption;
-  corner: "top_left" | "top_right" | "bottom_left" | "bottom_right" | "five_hole" }>;
+  corner: "top_left" | "top_right" | "bottom_left" | "bottom_right" | "five_hole"; feedLogit: number }>;
 export type SetPlayId = keyof typeof SET_PLAYS;
 
 // ---------------------------------------------------------------------------------------------
@@ -177,25 +183,78 @@ export const PP_FORMATIONS = {
  * five: 5 PK (only vs a 6-skater PP) = box plus one defender on the anchor (the slot).
  */
 export const PK_TEMPLATES = {
-  box: [{ x: -14, y: 14 }, { x: -14, y: -14 }, { x: 8, y: 8 }, { x: 8, y: -8 }],
+  box: [{ x: -14, y: 12 }, { x: -14, y: -12 }, { x: 8, y: 7 }, { x: 8, y: -7 }],
   diamond: [{ x: -18, y: 0 }, { x: -4, y: 16 }, { x: -4, y: -16 }, { x: 10, y: 0 }],
   triangle: [{ x: -14, y: 12 }, { x: -14, y: -12 }, { x: 8, y: 0 }],
   five: [{ x: -14, y: 14 }, { x: -14, y: -14 }, { x: 8, y: 8 }, { x: 8, y: -8 }, { x: 0, y: 0 }],
 } as const;
 export type PkTemplateName = keyof typeof PK_TEMPLATES;
 
-/** Penalty-kill behaviour. All ASSUMPTION — tune. */
+/** Penalty-kill behaviour. All ASSUMPTION — tune. PRESSURE_GAP_FT / SHIFT_K / FORMATION_4 are the "box" style (see KILL). */
 export const PK = {
-  ANCHOR: { x: 72, y: 0 },   // ASSUMPTION — tune: centre of the PK shape (between the dots and the net)
-  SHIFT_K: 0.35,             // ASSUMPTION — tune: fraction of (puck - anchor) the whole shape slides toward the puck
-  PRESSURE_GAP_FT: 6,        // ASSUMPTION — tune: the nearest defender sits this far from the puck, on the puck->net line
-  FORMATION_4: "box",        // ASSUMPTION — tune: 4-man PK shape
-  CLEAR_P: 0.35,             // ASSUMPTION — tune (pacing target: PK clears are rare; <= 2 entries/run): P(PK clears the zone | PK possession)
-  SH_CHANCE_P: 0.02,         // ASSUMPTION — tune (pacing target: SH goal rate <= 3% of runs): P(PK gets a shorthanded chance | PK possession)
-  SH_GOAL_P: 0.2,            // ASSUMPTION — tune: P(goal | shorthanded chance)
-  EN_GOAL_P: 0.5,            // ASSUMPTION — tune: P(goal | PK shoots at an empty net)
-  EN_CLEAR_GOAL_P: 0.08,     // ASSUMPTION — tune: P(a clear slides into the empty net)
+  ANCHOR: { x: 72, y: 0 }, // ASSUMPTION — tune: centre of the PK shape (between the dots and the net)
+  SHIFT_K: 0.35,           // ASSUMPTION — tune: fraction of (puck - anchor) the whole shape slides toward the puck
+  PRESSURE_GAP_FT: 6,      // ASSUMPTION — tune: the nearest defender sits this far from the puck, on the puck->net line
+  FORMATION_4: "box",      // ASSUMPTION — tune: 4-man PK shape
+  CLEAR_P: 0.7,            // ASSUMPTION — tune (losing the puck has to cost: most possessions end in a clear): P(PK clears the zone | PK possession)
+  SH_CHANCE_P: 0.015,      // ASSUMPTION — tune (balance target: SH goals <= 3% of runs, pacing.test.ts): P(PK gets a shorthanded chance | PK possession)
+  SH_GOAL_P: 0.2,          // ASSUMPTION — tune: P(goal | shorthanded chance)
+  EN_GOAL_P: 0.5,          // ASSUMPTION — tune: P(goal | PK shoots at an empty net)
+  EN_CLEAR_GOAL_P: 0.08,   // ASSUMPTION — tune: P(a clear slides into the empty net)
 } as const satisfies { FORMATION_4: PkTemplateName } & Record<string, unknown>;
+
+/**
+ * Kill styles. All ASSUMPTION — tune. SHAPE_4: 4-man shape (3- and 5-man kills keep triangle / five).
+ * GAP_FT: how close the pressuring defender gets. SHIFT_K: how far the shape slides with the puck.
+ * LAG: weight of the shape for the PREVIOUS puck spot right after a pass (the late box). PASS_S: seconds a
+ * PP pass takes (a press rushes the play). PRESS_LOGIT: added to the logit of passes and skates by a
+ * carrier the kill has settled on; it fades by LAG right after a pass.
+ * box = passive, protects the slot, gives the points; diamond = takes the top, gives the low seams;
+ * press = chases the puck, hard on a carrier who holds it, latest to recover.
+ */
+export const KILL = {
+  box: { SHAPE_4: PK.FORMATION_4, GAP_FT: PK.PRESSURE_GAP_FT, SHIFT_K: PK.SHIFT_K, LAG: 0.45, PASS_S: 4, PRESS_LOGIT: 0 },
+  diamond: { SHAPE_4: "diamond", GAP_FT: 6, SHIFT_K: 0.12, LAG: 0.5, PASS_S: 4, PRESS_LOGIT: 0 },
+  press: { SHAPE_4: "box", GAP_FT: 4, SHIFT_K: 0.5, LAG: 0.75, PASS_S: 3, PRESS_LOGIT: -0.7 },
+} as const satisfies Record<string, { SHAPE_4: PkTemplateName; GAP_FT: number; SHIFT_K: number; LAG: number;
+  PASS_S: number; PRESS_LOGIT: number }>;
+export type KillStyle = keyof typeof KILL;
+export const KILL_STYLES = ["box", "diamond", "press"] as const satisfies readonly KillStyle[];
+
+/** How late the goalie and the box are when the puck arrives (tempo.ts). All ASSUMPTION — tune. */
+export const TEMPO = {
+  FULL_SWEEP: 0.62,   // ASSUMPTION — tune: slide (share of the crease) that beats the goalie fully; half wall to far circle is 0.64
+  SWEEP_POW: 1.3,     // ASSUMPTION — tune: > 1 makes short passes move him little
+  PASS_LATE_MIN: 0.1, // ASSUMPTION — tune: any pass catches him a little (depth, not angle)
+  REBOUND_LATE: 0.45, // ASSUMPTION — tune: a rebound or loose puck won in tight
+  SET_PLAY_LATE: 0.2, // ASSUMPTION — tune: extra lateness when the shot is committed with the pass
+  SET_PLAY_LAG: 0.12, // ASSUMPTION — tune: extra box lag for the same reason
+  LAG_MAX: 0.95,      // ASSUMPTION — tune: cap on the box lag
+  TIGHT_FT: 20,       // ASSUMPTION — tune: a puck recovered this close to the net counts as a rebound chance
+  NET_FT: 10,         // ASSUMPTION — tune: "at the net front"
+  NET_LOGIT: -0.5,    // ASSUMPTION — tune: added to the logit of a pass or carry to the net front (sticks, bodies, the goalie)
+  CREASE_HALF_FT: 3,  // half of the 6 ft goal mouth (NHL rulebook): how far across the goalie can stand
+} as const;
+
+/** Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. */
+export const QUALITY = {
+  SET: 0.5,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
+  LATE: 1.55,          // ASSUMPTION — tune: goalie fully late, one-timer
+  CROWD: 0.7,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
+  CROWD_SIGMA_FT: 10,  // ASSUMPTION — tune: how close a defender must be to bother him
+  CROWD_NET: 0.3,      // ASSUMPTION — tune: the net-front man always has about one defender on him
+  CROWD_MIN: 0.2,      // ASSUMPTION — tune: floor of the crowding factor
+  SCREEN: 1.2,         // ASSUMPTION — tune: a teammate at the net front on a shot from distance
+  SCREEN_MIN_FT: 25,   // ASSUMPTION — tune: distance from which the screen counts
+  ANGLE_MIN: 0.35,     // ASSUMPTION — tune: shot from the goal line (no angle at all)
+  ANGLE_FULL_COS: 0.8, // ASSUMPTION — tune: cos of the shot angle from which the angle no longer costs anything
+  OPEN_SIDE: 0.25,     // ASSUMPTION — tune: +/- on corners on the side a fully late goalie has not reached / still covers
+} as const;
+
+/** Which shots make sense from where (tempo.legalShots). All ASSUMPTION — tune. */
+export const SHOT_RANGE = { SLAP_MIN_FT: 20, BACKHAND_MAX_FT: 25 } as const;
+/** ASSUMPTION — tune: longest carry offered as one call. */
+export const SKATE_MAX_FT = 34;
 
 /**
  * Offensive-zone bounds for clamping positions. ASSUMPTION — tune: blue line from BLUE_LINE_X_FT,
@@ -209,41 +268,40 @@ export const OZ_BOUNDS = {
 
 /** Duration of each simulated event (integer s). All ASSUMPTION — tune. */
 export const TIME = {
-  PASS_S: 3,          // ASSUMPTION — tune (pacing target: >= 60% of PP time in-zone): a pass incl. repositioning
-  SHOT_S: 2,          // ASSUMPTION — tune (pacing target: in-zone share): a shot to its outcome
+  SHOT_S: 2,          // ASSUMPTION — tune: a shot to its outcome
   FACEOFF_S: 2,       // ASSUMPTION — tune: a faceoff to possession
   LOOSE_S: 2,         // ASSUMPTION — tune: a loose-puck battle
-  PK_POSSESSION_S: 2, // ASSUMPTION — tune (pacing target: short PK-possession loops): PK holds the puck before clearing / chance
-  REGROUP_S: 6,       // ASSUMPTION — tune (pacing target: short regroup loops): PP retrieves a cleared puck and regroups in its own end
+  PK_POSSESSION_S: 2, // ASSUMPTION — tune: PK holds the puck before clearing / chance
+  REGROUP_S: 10,      // ASSUMPTION — tune: PP retrieves a cleared puck and regroups in its own end
   ENTRY_S: 3,         // ASSUMPTION — tune: a zone entry attempt
   SETUP_S: 4,         // ASSUMPTION — tune: set up in formation after a clean entry
-  BREAKOUT_S: 3,      // ASSUMPTION — tune (pacing target: short regroup loops): a breakout attempt
+  BREAKOUT_S: 3,      // ASSUMPTION — tune: a breakout attempt
 } as const;
-export const SKATE_SPEED_FPS = 10; // ASSUMPTION — tune (pacing target: in-zone share): carry speed in ft/s (with the puck, under pressure)
+export const SKATE_SPEED_FPS = 10; // ASSUMPTION — tune: carry speed in ft/s (with the puck, under pressure)
 /** Minimum time for the PP to get back in after a clear. Derived from TIME (ASSUMPTION — tune). */
 export const CLEAR_REENTRY_MIN_S = TIME.REGROUP_S + TIME.ENTRY_S + TIME.SETUP_S;
 
 /** Who recovers a contested puck. All ASSUMPTION — tune. */
 export const RECOVERY = {
-  PASS_INTERCEPT_P: 0.4, // ASSUMPTION — tune (pacing target: fewer PK possessions): P(PK picks off | failed pass) (else loose)
-  LOOSE_PP_P: 0.55,      // ASSUMPTION — tune (pacing target: fewer PK possessions): P(PP wins a loose puck)
-  BLOCKED_PP_P: 0.35,    // ASSUMPTION — tune: P(PP recovers its own blocked shot)
-  MISS_PP_P: 0.4,        // ASSUMPTION — tune: P(PP recovers its own missed shot (end-boards rim))
+  PASS_INTERCEPT_P: 0.5, // ASSUMPTION — tune: P(PK picks off | failed pass) (else loose)
+  LOOSE_PP_P: 0.45,      // ASSUMPTION — tune: P(PP wins a loose puck)
+  BLOCKED_PP_P: 0.3,     // ASSUMPTION — tune: P(PP recovers its own blocked shot)
+  MISS_PP_P: 0.35,       // ASSUMPTION — tune: P(PP recovers its own missed shot (end-boards rim))
   SAVE_FREEZE_P: 0.5,    // ASSUMPTION — tune: P(goalie freezes a save -> faceoff)
-  REBOUND_PP_P: 0.35,    // ASSUMPTION — tune: P(PP recovers a live rebound)
+  REBOUND_PP_P: 0.3,     // ASSUMPTION — tune: P(PP recovers a live rebound)
 } as const;
 
 /** Faceoffs. */
 export const FACEOFF = {
   PRIOR_RATE: 0.5,    // ASSUMPTION — tune: win rate when no rating; source pipeline/config.py FACEOFF_PRIOR_RATE
-  LOSS_CLEAR_P: 0.35, // ASSUMPTION — tune (pacing target: an opening faceoff loss rarely costs the whole regroup): P(PK clears straight off a PP faceoff loss)
+  LOSS_CLEAR_P: 0.35, // ASSUMPTION — tune: P(PK clears straight off a PP faceoff loss)
 } as const;
 
 /** Zone entries. All ASSUMPTION — tune. */
 export const ENTRY = {
-  CARRY_P: 0.75,       // ASSUMPTION — tune (pacing target: <= 2 zone entries/run): P(controlled carry-in succeeds)
-  DROP_P: 0.7,         // ASSUMPTION — tune (pacing target: <= 2 zone entries/run): P(drop-pass entry succeeds)
-  DUMP_RECOVER_P: 0.35, // ASSUMPTION — tune: P(PP recovers its dump-in)
+  CARRY_P: 0.85,        // ASSUMPTION — tune: P(controlled carry-in succeeds)
+  DROP_P: 0.8,          // ASSUMPTION — tune: P(drop-pass entry succeeds)
+  DUMP_RECOVER_P: 0.45, // ASSUMPTION — tune: P(PP recovers its dump-in)
   /**
    * Lane offsets added to the logit of the method's success p. ASSUMPTION — tune. The PK is assumed to
    * shade toward the side the PP last set up on (RunState.formationSide = "strong"), so the opposite
@@ -258,12 +316,12 @@ export const ENTRY = {
 /** Breakouts after the PK clears (only asked when settings.askEveryTouch). All ASSUMPTION — tune. */
 export const BREAKOUT = {
   CARRY_P: 0.8, // ASSUMPTION — tune: P(carry breakout gets through the neutral zone)
-  PASS_P: 0.9,  // ASSUMPTION — tune (pacing target: short regroup loops): P(breakout pass connects)
+  PASS_P: 0.9,  // ASSUMPTION — tune: P(breakout pass connects)
   RIM_P: 0.78,  // ASSUMPTION — tune: P(rim breakout reaches a PP stick)
 } as const;
 
 /** ASSUMPTION — tune: a set play is offered only when its receiver can reach the play spot within this distance. */
-export const SET_PLAY_MAX_SPOT_DIST_FT = 8;
+export const SET_PLAY_MAX_SPOT_DIST_FT = 15; // half wall -> circle top is 14.6 ft
 /**
  * Probabilities are compared as integers, Math.round(p * PROB_QUANTUM) vs a uint32 draw scaled to
  * the same range. The PRNG is integer-exact, but probabilities use Math.exp/Math.log, which engines
@@ -283,3 +341,25 @@ export const FACEOFF_DOTS = {
   centre: { x: 0, y: 0 },      // origin by definition
 } as const;
 export const OPENING_FACEOFF_LEFT_P = 0.5; // ASSUMPTION — tune: P(a run's opening OZ faceoff is on the left dot)
+
+// ---------------------------------------------------------------------------------------------
+// Grading (grader.ts, bench.ts). Values are goals; 1 point = 0.01 goals.
+
+export const POINTS_PER_GOAL = 100;
+/** Points lost against the best call, up to and including. Above COSTLY = "miss". ASSUMPTION — tune. */
+export const GRADE_MAX_LOSS_PTS = { BEST: 0.5, CLOSE: 2, COSTLY: 5 } as const;
+/**
+ * Simulated benches. Each has one skill: a softmax temperature (goals) on the graded values, spread
+ * log-uniformly from T_SHARP to T_LOOSE. ASSUMPTION — tune.
+ */
+export const BENCH = {
+  COUNT: 2000,
+  T_SHARP: 0.0015,
+  T_LOOSE: 0.096, // median 0.012
+  /** The final score counts as this many standard deviations of the benches' lost points per net goal. */
+  RESULT_SD: 0.7,
+  /** A result counts for at most this many goals either way. */
+  RESULT_CAP: 1,
+  P_GOAL_MIN: 0.01, // ASSUMPTION — tune: a bench's own chance of a goal is its value left after its lost points, kept in this range
+  P_GOAL_MAX: 0.9,
+} as const;

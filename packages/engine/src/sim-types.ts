@@ -7,7 +7,7 @@
  * ABSOLUTE game seconds (sum of earlier period lengths + elapsed), so carry-over across periods
  * needs no bookkeeping. See clock.ts for the conversions.
  */
-import type { SetPlayId, ShotOption, SpotName } from "./constants.ts";
+import type { KillStyle, SetPlayId, ShotOption, SpotName } from "./constants.ts";
 import type { BaseRateRow, Corner, Goalie, Skater, Vec2 } from "./likelihood.ts";
 
 export type Side = "pp" | "pk";
@@ -44,6 +44,14 @@ export type EntryLane = "left" | "middle" | "right";
 export type BreakoutMethod = "carry" | "pass" | "rim";
 
 export type Carrier = { kind: "pp"; id: number } | { kind: "pk" } | { kind: "loose" };
+/**
+ * How the carrier just got the puck, or null once the kill is set again (after a skate, a faceoff win, a
+ * set-up or a regroup). pass: `from` is the passer's position. rebound: a puck won within
+ * TEMPO.TIGHT_FT of the net; `from` is the net.
+ */
+export type Arrival = { from: Vec2; how: "pass" | "rebound" } | null;
+/** y: where the goalie stands across the crease (ft, + = attackers' left). late: 0 = set, 1 = fully beaten by the last pass. */
+export interface GoalieState { y: number; late: number }
 export type EndReason = "pp_expired" | "sh_goal" | "cleared_out" | "game_end";
 export type EndDetail = "ot_goal" | "shootout" | "regulation_end" | "empty_net" | null;
 
@@ -83,7 +91,12 @@ export interface RunInput {
   pk: { skaters: PkSkater[]; goalie: Goalie };
   rates: BaseRateRow[];
   /** Fixed for the whole run and part of the replay key (it changes the call sequence). */
-  settings: { askEveryTouch: boolean; formation: PpFormationName };
+  settings: {
+    askEveryTouch: boolean;
+    formation: PpFormationName;
+    /** How the PK defends. Omitted = derived from scenarioId, so everyone gets the same Daily (tempo.killStyleOf). */
+    kill?: KillStyle;
+  };
 }
 
 export type Call =
@@ -98,7 +111,18 @@ export type Call =
   | { type: "zone_entry"; method: EntryMethod; lane?: EntryLane; formation?: PpFormationName }
   | { type: "breakout"; method: BreakoutMethod };
 
-/** One resolved step, for animation, review and debugging. `p`/`u` are logged for every draw. */
+/**
+ * One resolved step, for animation, review and debugging. `p`/`u` are logged for every draw.
+ *
+ * `detail` fields that say who got a contested puck and where (feet):
+ *   x, y     puck spot of the event (draw:intercept, draw:skate on a loss, draw:loose, draw:block,
+ *            draw:blocked_recover, draw:rebound, draw:miss_recover, draw:pk_possession, sh_chance, save, miss)
+ *   byId     PP skater who comes up with it (only when the PP does); that skater then holds it on their own spot
+ *   pkIndex  index into pkPos (its order never changes within a call) of the defender who gets, blocks or holds
+ *            it (only when the PK does)
+ *   shooterId  on draw:block, draw:shot, save, miss and PP goals
+ *   spot     on draw:pass of a set play: the spot the receiver shoots from
+ */
 export interface RunEvent {
   i: number;
   callIndex: number | null;   // null for auto-played steps
@@ -126,8 +150,10 @@ export interface RunState {
   carrier: Carrier;
   /** PP skater positions are named OZ_SPOTS. */
   ppSpots: { id: number; spot: SpotName }[];
-  /** Defender positions (from PK templates, deterministic). */
+  /** Defender positions (PK templates by kill style, trailing the last pass; deterministic). */
   pkPos: Vec2[];
+  arrival: Arrival;
+  goalie: GoalieState;
   /** True right after a PP goal; the machine shows a celebration, then a centre faceoff. */
   justScored: boolean;
   /** Current PP setup (starts as settings.formation; changed by entry / OZ faceoff calls). */
@@ -161,6 +187,9 @@ export interface CallOption {
  *   ppEndS(penalties): number | null                   absolute second the advantage ends if nothing happens
  *   nextBoundaryS(penalties, clock, gameType): Result<number>   min(ppEndS, end of current period), absolute
  *   endPeriod(clock, score, gameType): Result<{ next: Clock } | { ended: EndDetail }>
+ *
+ * tempo.ts: kill style, late box, goalie, shot quality, legal shots, and the odds of every puck move
+ * grader.ts: evaluatePause / gradeCall (exact value of every option), bench.ts: benchPercentile
  *
  * sim.ts:
  *   initRun(input): Result<RunState>

@@ -1,40 +1,36 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Mode } from "../../lib/contracts.ts";
 import { t } from "../../lib/copy.ts";
 import { parseMode, playHref } from "../../lib/results-logic.ts";
 import { useRun } from "../../lib/run/use-run.ts";
-import { Skeleton, SkeletonBlock } from "../ui/Skeleton.tsx";
+import { SiteHeader } from "../ui/SiteHeader.tsx";
 import { StateCard } from "../ui/StateCard.tsx";
-import { FOCUS_RING } from "../ui/cx.ts";
 import { useStoredRun } from "./hooks.ts";
 import { ResultsBody } from "./ResultsBody.tsx";
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-[390px] flex-1 flex-col gap-4 px-4 pb-5 pt-6">
-      {children}
-      <Link
-        href="/"
-        className={`mt-auto flex min-h-touch items-center justify-center text-sm text-pp underline-offset-2 hover:text-white ${FOCUS_RING}`}
-      >
-        {t("a11y.backToHome")}
-      </Link>
+    <main className="flex w-full flex-col">
+      <SiteHeader />
+      <div className="mx-auto w-full max-w-[640px] px-4 pt-6 sm:pt-12">{children}</div>
     </main>
   );
 }
 
+/** Same boxes as the finished page, so nothing jumps when the run has been replayed. */
 function ResultsSkeleton() {
   return (
-    <main className="mx-auto flex w-full max-w-[390px] flex-1 flex-col gap-4 px-4 pb-5 pt-6">
-      <Skeleton label={t("results.loading.run")} hideLabel className="flex flex-col gap-4">
-        <SkeletonBlock height={150} radius={20} className="w-full" />
-        <SkeletonBlock height={72} radius={16} className="w-full" />
-        <SkeletonBlock height={120} radius={12} className="w-full" />
-      </Skeleton>
+    <main className="flex w-full flex-col">
+      <SiteHeader />
+      <div className="h-[230px] sm:h-[320px] lg:h-[400px]" />
+      <section className="boards relative" aria-busy="true">
+        <p role="status" className="mx-auto m-0 min-h-[120px] w-full max-w-[1200px] px-4 py-5 text-[17px] font-medium sm:px-6">
+          {t("results.loading.run")}
+        </p>
+      </section>
     </main>
   );
 }
@@ -45,7 +41,7 @@ function NoRun({ mode, inProgress }: { mode: Mode; inProgress: boolean }) {
       <StateCard
         kind="empty"
         size="screen"
-        title={t("results.noRun.title")}
+        title={t(inProgress ? "results.inProgress.title" : "results.noRun.title")}
         body={inProgress ? t("results.inProgress.body") : t("results.noRun.body")}
         action={{ label: inProgress ? t("home.daily.cta.resume") : t("results.noRun.cta"), href: playHref(mode) }}
       />

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NET, OZ_BOUNDS, OZ_SPOTS, PK, PK_TEMPLATES, PP_FORMATIONS } from "./constants.ts";
+import { KILL, NET, OZ_BOUNDS, OZ_SPOTS, PK, PK_TEMPLATES, PP_FORMATIONS } from "./constants.ts";
 import type { SpotName } from "./constants.ts";
 import { moveCarrierTo, nearestPp, pkPositions, placePp, spotPos } from "./formation.ts";
 import { dist } from "./likelihood.ts";
@@ -283,8 +283,19 @@ test("pkPositions: all positions finite and inside the zone over a grid of pucks
 test("pkPositions: mirror symmetry — puck at -y mirrors positions (template is symmetric)", () => {
   const a = unwrap(pkPositions({ x: 60, y: 20 }, 4));
   const b = unwrap(pkPositions({ x: 60, y: -20 }, 4));
-  const ys = (r: Vec2[]): number[] => r.map((p) => Math.round(p.y * 1e9) / 1e9).sort((u, v) => u - v);
-  assert.deepEqual(ys(a), ys(b).map((v) => -v).sort((u, v) => u - v));
+  const ys = (r: Vec2[]): number[] => r.map((p) => Math.round(p.y * 1e9) / 1e9 + 0).sort((u, v) => u - v);
+  assert.deepEqual(ys(a), ys(b).map((v) => 0 - v).sort((u, v) => u - v));
+});
+
+test("pkPositions: kill styles change the shape, the gap and the slide; an unknown style is an error", () => {
+  const puck = { x: 58, y: 36 };
+  const near = (style: "box" | "diamond" | "press"): number =>
+    Math.min(...unwrap(pkPositions(puck, 4, style)).map((p) => dist(p, puck)));
+  for (const style of ["box", "diamond", "press"] as const) assert.ok(Math.abs(near(style) - KILL[style].GAP_FT) < 1e-9);
+  assert.notDeepEqual(unwrap(pkPositions(puck, 4, "box")), unwrap(pkPositions(puck, 4, "diamond")));
+  assert.deepEqual(unwrap(pkPositions(puck, 4)), unwrap(pkPositions(puck, 4, "box")), "box is the default");
+  assert.equal(unwrap(pkPositions(puck, 3, "diamond")).length, 3);
+  assert.equal(pkPositions(puck, 4, "trap" as "box").ok, false);
 });
 
 // ---------------------------------------------------------------- determinism

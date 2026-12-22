@@ -80,7 +80,7 @@ export function laneThreat(a: Vec2, b: Vec2, defenders: Defender[], sigma: numbe
 }
 
 /** Inputs are validated by the public callers. O(D). */
-function nearestThreat(p: Vec2, defenders: Defender[], sigma: number): number {
+export function nearestThreat(p: Vec2, defenders: Defender[], sigma: number): number {
   let t = 0;
   for (const d of defenders) t += Math.exp(-((dist(p, d.pos) / sigma) ** 2));
   return t;
@@ -158,9 +158,13 @@ export function zoneFor(corner: Corner, goalie: Goalie): NetZone {
 
 export interface ShotLikelihood { pGoal: number; pBlocked: number; pOnNet: number; distanceFt: number; zone: NetZone }
 
-/** P(goal) for a shot of `option` aimed at `zone`, plus block and on-net display numbers. O(D + R). */
+/**
+ * P(goal) for a shot of `option` aimed at `zone`, plus block and on-net display numbers. `quality`
+ * multiplies P(goal | unblocked): 1 = the league average mix of set and late goalies (see tempo.ts). O(D + R).
+ */
 export function shotLikelihood(shooter: Skater, goalie: Goalie, option: ShotOption, zone: NetZone,
-                               defenders: Defender[], rates: BaseRateRow[]): Result<ShotLikelihood> {
+                               defenders: Defender[], rates: BaseRateRow[], quality = 1): Result<ShotLikelihood> {
+  if (!validMult(quality)) return err(`invalid shot quality ${quality}`);
   if (!validMult(shooter.finishingMult)) return err(`invalid finishingMult for ${shooter.name}`);
   if (!validMult(goalie.gaMult)) return err(`invalid gaMult for ${goalie.name}`);
   if (!Object.hasOwn(ZONE_FACTOR, zone)) return err(`unknown zone ${zone}`);
@@ -186,7 +190,7 @@ export function shotLikelihood(shooter: Skater, goalie: Goalie, option: ShotOpti
   }
   const pBlocked = 1 - pass;
   const pGoalUnblocked = clamp(base.value * shooter.finishingMult * goalie.gaMult * ZONE_FACTOR[zone]
-    * SHOT_OPTIONS[option].releaseMult, 0, GOAL_CAP);
+    * SHOT_OPTIONS[option].releaseMult * quality, 0, GOAL_CAP);
   const pOnNet = clamp(shooter.accuracy * ZONE_ACCURACY[zone], 0, 1);
   return ok({ pGoal: (1 - pBlocked) * pGoalUnblocked, pBlocked, pOnNet, distanceFt: d, zone });
 }

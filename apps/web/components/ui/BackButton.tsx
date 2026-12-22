@@ -3,7 +3,7 @@ import { t } from "../../lib/copy.ts";
 import { cx, FOCUS_RING } from "./cx.ts";
 
 const CLASSES =
-  "flex size-touch shrink-0 items-center justify-center rounded-md border border-border bg-surface text-text " +
+  "plate flex size-touch shrink-0 items-center justify-center rounded-part text-board " +
   FOCUS_RING;
 
 const Chevron = () => (
@@ -17,7 +17,7 @@ type Props = { label?: string; className?: string } & (
   | { onClick: () => void; href?: undefined }
 );
 
-/** 44 x 44 back control, r12. A link when `href` is given, else a button. */
+/** 44 x 44 back control. A link when `href` is given, else a button. */
 export function BackButton({ label, className, href, onClick }: Props) {
   const name = label ?? t("action.back");
   if (href !== undefined) {
