@@ -77,55 +77,57 @@ export function ResultsBody({ mode, run }: { mode: Mode; run: RunSnapshot }) {
   const settled = report.status !== "loading";
 
   return (
-    <main className="flex w-full flex-col">
+    <>
       <SiteHeader />
-      <RinkCanvas paint={paint} label={banner.title} className="h-[230px] sm:h-[320px] lg:h-[440px]" />
-      <section className="boards relative">
-        <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-4 py-5 sm:px-6 lg:py-7">
-          <h1 className={cx("type-wide m-0", banner.title.length > LONG_TITLE ? "text-[clamp(34px,9.4vw,72px)]" : "text-[clamp(52px,15vw,112px)]")}>
-            {banner.title}
-          </h1>
-          <p className="tnum m-0 text-[17px] font-medium leading-snug lg:text-[19px]">
-            {banner.sub === "" ? null : `${banner.sub} `}
-            {dailyNumber === null ? t("results.context", context) : t("results.context.daily", { n: dailyNumber, ...context })}
-          </p>
-        </div>
-      </section>
+      <main className="flex w-full flex-col">
+        <RinkCanvas paint={paint} label={banner.title} className="h-[230px] sm:h-[320px] lg:h-[440px]" />
+        <section className="boards relative">
+          <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-4 py-5 sm:px-6 lg:py-7">
+            <h1 className={cx("type-wide m-0", banner.title.length > LONG_TITLE ? "text-[clamp(34px,9.4vw,72px)]" : "text-[clamp(52px,15vw,112px)]")}>
+              {banner.title}
+            </h1>
+            <p className="tnum m-0 text-[17px] font-medium leading-snug lg:text-[19px]">
+              {banner.sub === "" ? null : `${banner.sub} `}
+              {dailyNumber === null ? t("results.context", context) : t("results.context.daily", { n: dailyNumber, ...context })}
+            </p>
+          </div>
+        </section>
 
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-12 px-4 pt-8 sm:px-6 lg:gap-16 lg:pt-12">
-        {report.status === "error" ? (
-          <StateCard
-            kind="error"
-            size="screen"
-            title={t("results.error.title")}
-            body={t("results.error.body")}
-            action={{ label: t("results.error.cta"), onClick: retry }}
-          />
-        ) : null}
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16">
-          {report.status === "error" ? null : <Coach report={report} />}
-          <div className="flex flex-col gap-5">
-            {luck === null ? null : <p className="type-wide m-0 text-[24px] leading-[1.12] lg:text-[32px]">{luck}</p>}
-            {bench === null ? null : <p className="tnum m-0 text-[17px]">{bench}</p>}
-            <div className="flex flex-col gap-3 sm:max-w-[320px]">
-              {settled ? (
-                <ShareButton
-                  card={card}
-                  text={(url) => shareText({ mode, dailyNumber, headline, result, grades, percentile: report.percentile, url })}
-                />
-              ) : null}
-              <Button href={playHref("endless")} variant="secondary">
-                {t(mode === "endless" ? "results.cta.again" : "results.cta.endless")}
-              </Button>
+        <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-12 px-4 pt-8 sm:px-6 lg:gap-16 lg:pt-12">
+          {report.status === "error" ? (
+            <StateCard
+              kind="error"
+              size="screen"
+              title={t("results.error.title")}
+              body={t("results.error.body")}
+              action={{ label: t("results.error.cta"), onClick: retry }}
+            />
+          ) : null}
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:gap-16">
+            {report.status === "error" ? null : <Coach report={report} />}
+            <div className="flex flex-col gap-5">
+              {luck === null ? null : <p className="type-wide m-0 text-[24px] leading-[1.12] lg:text-[32px]">{luck}</p>}
+              {bench === null ? null : <p className="tnum m-0 text-[17px]">{bench}</p>}
+              <div className="flex flex-col gap-3 sm:max-w-[320px]">
+                {settled ? (
+                  <ShareButton
+                    card={card}
+                    text={(url) => shareText({ mode, dailyNumber, headline, result, grades, percentile: report.percentile, url })}
+                  />
+                ) : null}
+                <Button href={playHref("endless")} variant="secondary">
+                  {t(mode === "endless" ? "results.cta.again" : "results.cta.endless")}
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
 
-        {report.reviews.length > 0 ? <FilmRoom run={run} reviews={report.reviews} /> : null}
-        {settled && report.status !== "error" && report.reviews.length === 0 ? (
-          <StateCard kind="empty" body={t(run.calls.length === 0 ? "results.empty.noCalls" : "results.empty.noGrades")} />
-        ) : null}
-      </div>
-    </main>
+          {report.reviews.length > 0 ? <FilmRoom run={run} reviews={report.reviews} /> : null}
+          {settled && report.status !== "error" && report.reviews.length === 0 ? (
+            <StateCard kind="empty" body={t(run.calls.length === 0 ? "results.empty.noCalls" : "results.empty.noGrades")} />
+          ) : null}
+        </div>
+      </main>
+    </>
   );
 }

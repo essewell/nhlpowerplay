@@ -158,14 +158,16 @@ export function HomeView() {
   const dailyDate = daily.status === "ready" ? daily.value.date : null;
   const today = useMemo(() => dailyDate ?? vancouverDate(now), [dailyDate, now]);
   return (
-    <main className="flex w-full flex-col">
+    <>
       <SiteHeader />
-      <Poster daily={daily} />
-      <TodayBoards daily={daily} history={history} now={now} onRetry={retry} />
-      <div className="mx-auto grid w-full max-w-[1200px] gap-10 px-4 pt-8 sm:px-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)] lg:gap-20 lg:pt-12">
-        <Week history={history} today={today} />
-        <Endless history={history} />
-      </div>
-    </main>
+      <main className="flex w-full flex-col">
+        <Poster daily={daily} />
+        <TodayBoards daily={daily} history={history} now={now} onRetry={retry} />
+        <div className="mx-auto grid w-full max-w-[1200px] gap-10 px-4 pt-8 sm:px-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)] lg:gap-20 lg:pt-12">
+          <Week history={history} today={today} />
+          <Endless history={history} />
+        </div>
+      </main>
+    </>
   );
 }

@@ -43,7 +43,8 @@ const GREEDY_SHOOT_MIN_P = 0.08;
 const TARGET = {
   goals: { sharp: [0.3, 0.38], typical: [0.18, 0.24], random: [0, 0.1] },
   maxSh: { sharp: 0.03, typical: 0.03, random: 0.06 },
-  typicalCalls: [8, 14], maxTypeShare: 0.65,
+  // 15, not 14: the shot at the horn gives most runs one more call.
+  typicalCalls: [8, 15], maxTypeShare: 0.65,
   minDecisions: 6, maxEntries: 3.5, minInZoneShare: 0.3,
 } as const;
 /** Graded runs per kill style and policy (each costs ~12 evaluatePause calls). */

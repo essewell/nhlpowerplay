@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
-/* Room for the bench beside the rink: desktops, and phones held sideways. */
+/* Wider than tall: the bench goes beside the rink (desktops, tablets and phones held sideways). */
 @custom-variant side {
-  @media (min-width: 1024px), (orientation: landscape) and (max-height: 540px) { @slot; }
+  @media (min-aspect-ratio: 5/4) and (min-width: 600px) { @slot; }
 }
 
 /*

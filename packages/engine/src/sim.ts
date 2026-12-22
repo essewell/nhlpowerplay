@@ -51,6 +51,7 @@ import { err, ok, type Result } from "./result.ts";
 import {
   entryOdds, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver,
   setPlayTarget, shotOdds, shotSplit, skateOdds, type PricedShot,
+  shotSeconds,
 } from "./tempo.ts";
 import type {
   Arrival, BreakoutMethod, Call, CallOption, EndDetail, EndReason, EntryLane, EntryMethod, FaceoffDot, FaceoffTarget, GameType,
@@ -692,7 +693,7 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       }
       const shot = shotOdds(v.input, c.value, call.option, call.corner, v.s.pkPos, v.s.goalie, isScreened(v.s.ppSpots, c.value.id), v.s.arrival);
       if (!shot.ok) return shot;
-      return done(option(v, call, shot.value.pGoal, shotBreakdown(shot.value), TIME.SHOT_S),
+      return done(option(v, call, shot.value.pGoal, shotBreakdown(shot.value), shotSeconds(v.boundary - v.now)),
         { kind: "shoot", shooterId: c.value.id, at: copyVec(c.value.pos), shot: shot.value });
     }
     case "set_play": {

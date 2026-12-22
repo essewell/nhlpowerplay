@@ -288,7 +288,7 @@ export const OZ_BOUNDS = {
 
 /** Duration of each simulated event (integer s). All ASSUMPTION — tune. */
 export const TIME = {
-  SHOT_S: 1,          // ASSUMPTION — tune: a shot to its outcome. One second, so at every pause there is still time to shoot
+  SHOT_S: 2,          // ASSUMPTION — tune: a shot to its outcome (hurried at the horn: tempo.shotSeconds)
   FACEOFF_S: 2,       // ASSUMPTION — tune: a faceoff to possession
   LOOSE_S: 2,         // ASSUMPTION — tune: a loose-puck battle
   PK_POSSESSION_S: 2, // ASSUMPTION — tune: PK holds the puck before clearing / chance

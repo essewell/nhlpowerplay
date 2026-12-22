@@ -4,17 +4,19 @@ import { SiteHeader } from "../SiteHeader.tsx";
 /** Static page: the title on the near boards, then one readable column. */
 export function PageShell({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="flex w-full flex-col">
+    <>
       <SiteHeader />
-      <div className="boards relative">
-        <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:py-9">
-          <h1 className="type-wide m-0 text-[clamp(34px,8vw,64px)]">{title}</h1>
+      <main className="flex w-full flex-col">
+        <div className="boards relative">
+          <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:py-9">
+            <h1 className="type-wide m-0 text-[clamp(34px,8vw,64px)]">{title}</h1>
+          </div>
         </div>
-      </div>
-      <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-6 lg:pt-12">
-        <div className="flex max-w-[66ch] flex-col gap-9">{children}</div>
-      </div>
-    </main>
+        <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-6 lg:pt-12">
+          <div className="flex max-w-[66ch] flex-col gap-9">{children}</div>
+        </div>
+      </main>
+    </>
   );
 }
 

@@ -59,7 +59,7 @@ export interface Board {
 
 const FACEOFF_TARGETS = ["point", "half_wall", "back"] as const satisfies readonly FaceoffTarget[];
 const SHOT_ORDER = ["one_timer", "wrist", "snap", "slap", "tip", "backhand", "wrap_around"] as const satisfies readonly ShotOption[];
-const CORNER_ORDER = ["top_left", "top_right", "bottom_left", "bottom_right", "five_hole"] as const;
+const CORNER_ORDER = ["top_left", "top_right", "bottom_left", "five_hole", "bottom_right"] as const;
 const FORMATIONS = ["one_three_one", "umbrella", "overload", "spread"] as const satisfies readonly PpFormationName[];
 /** ft up the ice: where the three lanes cross the blue line. */
 const BLUE_LINE = { x: 25, lane: 25 } as const;

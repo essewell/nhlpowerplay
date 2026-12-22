@@ -41,7 +41,7 @@ const MINOR_S = 120;
 /** Past calls listed beside the rink. */
 const MADE_SHOWN = 6;
 
-const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_380px] side:grid-rows-[auto_minmax(0,1fr)]";
+const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_min(380px,46vw)] side:grid-rows-[auto_minmax(0,1fr)]";
 const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
 
 /** What just happened, while it plays and until the next call. */

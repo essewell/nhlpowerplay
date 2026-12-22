@@ -11,9 +11,19 @@ import { cx, FOCUS_RING } from "../ui/cx.ts";
 const LONG_LABEL = 9;
 const MODE_COPY = { pass: "pause.tab.pass", skate: "pause.tab.skate", shoot: "pause.tab.shoot", set_play: "pause.tab.setplay" } as const;
 
+/** How much of a phone's row a key takes. Beside the rink every key has its own row. */
+type Share = "row" | "half" | "third";
+const SHARE: Record<Share, string> = {
+  row: "col-span-6 side:col-span-1",
+  half: "col-span-3 side:col-span-1",
+  third: "col-span-2 flex-col items-start justify-center gap-0.5 side:col-span-1 side:flex-row side:items-center side:justify-start side:gap-2",
+};
+/** The net's own shape: two corners up, two down with the five-hole between them. Otherwise two to a row, an odd one first and alone. */
+const shareOf = (i: number, count: number, net: boolean): Share => (net ? (i < 2 ? "half" : "third") : count % 2 === 1 && i === 0 ? "row" : "half");
+
 /** One call: name on the left, chance on the right. */
-function CallKey({ choice, n, hot, disabled, wide, onPick, onHot }: {
-  choice: Choice; n: number; hot: boolean; disabled: boolean; wide: boolean;
+function CallKey({ choice, n, hot, disabled, share, onPick, onHot }: {
+  choice: Choice; n: number; hot: boolean; disabled: boolean; share: Share;
   onPick: (c: Choice) => void; onHot: (key: string | null) => void;
 }) {
   const pct = pctValue(choice.p);
@@ -28,7 +38,7 @@ function CallKey({ choice, n, hot, disabled, wide, onPick, onHot }: {
       onBlur={() => onHot(null)}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") onHot(choice.key); }}
       onPointerLeave={() => onHot(null)}
-      className={cx("call-key", FOCUS_RING, hot && "call-key-hot", wide && "col-span-2 side:col-span-1")}
+      className={cx("call-key", FOCUS_RING, hot && "call-key-hot", SHARE[share])}
     >
       <span className="hidden w-4 shrink-0 text-sm font-semibold opacity-60 lg:inline" aria-hidden="true">{n}</span>
       <span className="min-w-0 grow text-left leading-[1.1]">
@@ -80,7 +90,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
   onSetup: (patch: Partial<Setup>) => void;
   children?: React.ReactNode;
 }) {
-  const wide = board.choices.length % 2 === 1;
+  const net = board.kind === "decision" && setup.mode === "shoot" && board.choices.length === 5;
   return (
     <div className="flex flex-col gap-2.5 lg:h-full">
       <div className="flex flex-col gap-0.5">
@@ -106,9 +116,9 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
       ) : null}
       {board.segments.map((s) => <Segments key={s.label} {...s} disabled={disabled} onPatch={onSetup} />)}
       {board.choices.length === 0 ? <p className="m-0">{fillCopy("bench.none")}</p> : (
-        <div className="grid grid-cols-2 gap-1.5 side:grid-cols-1 side:gap-2">
+        <div className="grid grid-cols-6 gap-1.5 side:grid-cols-1 side:gap-2">
           {board.choices.map((c, i) => (
-            <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} wide={wide && i === (board.kind === "decision" && setup.mode === "shoot" ? board.choices.length - 1 : 0)} onPick={onPick} onHot={onHot} />
+            <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
           ))}
         </div>
       )}

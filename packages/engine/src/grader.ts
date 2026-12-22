@@ -43,6 +43,7 @@ import {
 import {
   entryOdds, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver, setPlayTarget,
   shotOdds, shotSplit, type PricedShot,
+  shotSeconds,
 } from "./tempo.ts";
 
 export type Grade = "best" | "close" | "costly" | "miss";
@@ -508,7 +509,7 @@ function fill(T: Tables): void {
       c.entry[t] = e;
       c.dot[t] = dotValue(T, k, t);
     }
-    const shotT = t + TIME.SHOT_S, passT = t + passS, playT = passT + TIME.SHOT_S;
+    const shotT = t + shotSeconds(b - t), passT = t + passS, playT = passT + TIME.SHOT_S;
     for (let ai = 0; ai < arrs.length; ai++) {
       const a = at(arrs, ai), s = at(a.bySeg, si);
       if (s === null || t < a.from) continue;

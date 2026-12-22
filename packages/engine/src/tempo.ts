@@ -12,7 +12,7 @@
  */
 import {
   ENTRY, KILL, KILL_STYLES, NET, PASS, QUALITY, SET_PLAYS, SET_PLAY_MAX_SPOT_DIST_FT, SHOT_OPTIONS, SHOT_RANGE,
-  SKATE, TEMPO, type KillStyle, type SetPlayId, type ShotOption, type SpotName,
+  SKATE, TEMPO, TIME, type KillStyle, type SetPlayId, type ShotOption, type SpotName,
 } from "./constants.ts";
 import { mirrorSpot, pkPositions, spotPos, type PpSpot } from "./formation.ts";
 import {
@@ -147,6 +147,9 @@ export function shotOdds(input: RunInput, shooter: Skater, option: ShotOption, c
   const r = shotLikelihood(shooter, g, option, zoneFor(corner, g), pkPos.map((pos) => ({ pos })), input.rates, quality);
   return r.ok ? ok({ ...r.value, quality, late: goalie.late }) : r;
 }
+
+/** O(1). Seconds a shot takes with `left` until the power play or period ends: at the horn it is hurried, never too late. */
+export const shotSeconds = (left: number): number => Math.max(1, Math.min(TIME.SHOT_S, left));
 
 /**
  * The split actually sampled for an unblocked shot: goal [0, pGU), save [pGU, saveCut), miss above.

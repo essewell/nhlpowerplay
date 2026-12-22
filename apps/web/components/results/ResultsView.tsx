@@ -13,25 +13,29 @@ import { ResultsBody } from "./ResultsBody.tsx";
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="flex w-full flex-col">
+    <>
       <SiteHeader />
-      <div className="mx-auto w-full max-w-[640px] px-4 pt-6 sm:pt-12">{children}</div>
-    </main>
+      <main className="flex w-full flex-col">
+        <div className="mx-auto w-full max-w-[640px] px-4 pt-6 sm:pt-12">{children}</div>
+      </main>
+    </>
   );
 }
 
 /** Same boxes as the finished page, so nothing jumps when the run has been replayed. */
 function ResultsSkeleton() {
   return (
-    <main className="flex w-full flex-col">
+    <>
       <SiteHeader />
-      <div className="h-[230px] sm:h-[320px] lg:h-[440px]" />
-      <section className="boards relative" aria-busy="true">
-        <p role="status" className="mx-auto m-0 min-h-[120px] w-full max-w-[1200px] px-4 py-5 text-[17px] font-medium sm:px-6">
-          {t("results.loading.run")}
-        </p>
-      </section>
-    </main>
+      <main className="flex w-full flex-col">
+        <div className="h-[230px] sm:h-[320px] lg:h-[440px]" />
+        <section className="boards relative" aria-busy="true">
+          <p role="status" className="mx-auto m-0 min-h-[120px] w-full max-w-[1200px] px-4 py-5 text-[17px] font-medium sm:px-6">
+            {t("results.loading.run")}
+          </p>
+        </section>
+      </main>
+    </>
   );
 }
 

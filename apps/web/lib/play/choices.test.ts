@@ -128,7 +128,7 @@ test("the set-up picked is the one sent with a draw and an entry", () => {
 test("pass, skate and set play list the likeliest first; shoot keeps the net's own order", () => {
   for (const { snap, label } of ALL) if (snap.state.phase.kind === "decision") for (const mode of MODES4) {
     const b = board(snap, { ...FRESH_SETUP, mode }, label);
-    if (mode === "shoot") assert.deepEqual(b.choices.map((c) => c.key), ["top_left", "top_right", "bottom_left", "bottom_right", "five_hole"], label);
+    if (mode === "shoot") assert.deepEqual(b.choices.map((c) => c.key), ["top_left", "top_right", "bottom_left", "five_hole", "bottom_right"], label);
     else for (let i = 1; i < b.choices.length; i++) assert.ok((b.choices[i - 1]?.p ?? 0) >= (b.choices[i]?.p ?? 1), `${label} ${mode}`);
   }
 });
