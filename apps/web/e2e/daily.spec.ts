@@ -57,7 +57,7 @@ test("Home to Results by tapping the ice, then share it; the Daily is played onc
   expect(Array.from(lines[2] ?? "").filter((c) => emoji.includes(c)), "one mark per call").toHaveLength(graded);
   expect(lines[lines.length - 1]).toBe(new URL(page.url()).origin);
 
-  await page.getByRole("button", { name: t("action.close") }).tap();
+  await page.getByRole("dialog").getByRole("button", { name: t("action.close"), exact: true }).tap();
 
   // Post it under a name: a bad one is caught on the page, a good one comes back from the server with a rank.
   const post = page.getByRole("button", { name: t("board.post.cta"), exact: true });

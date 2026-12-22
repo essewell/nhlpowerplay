@@ -48,6 +48,12 @@ test.describe("Home", () => {
     }
   });
 
+  test("Home leads to the leaderboard", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("main").getByRole("link", { name: t("nav.board") }).tap();
+    await expect(page).toHaveURL(/\/leaderboard$/);
+  });
+
   test("the header explains the game, the wordmark goes home", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("banner").getByRole("link", { name: t("nav.howItWorks") }).click();

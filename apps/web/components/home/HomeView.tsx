@@ -129,6 +129,7 @@ function Week({ history, today }: { history: HomeHistory | null; today: string }
       {best !== null && average !== null ? (
         <p className="tnum m-0 text-[15px] text-steel">{t("home.best", { best: ordinal(best), average: ordinal(average) })}</p>
       ) : null}
+      <Button href="/leaderboard" variant="secondary" fullWidth={false} className="mt-1 self-start">{t("nav.board")}</Button>
     </section>
   );
 }

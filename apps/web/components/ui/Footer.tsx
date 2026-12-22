@@ -3,13 +3,14 @@ import { t } from "../../lib/copy.ts";
 import { FOCUS_RING } from "./cx.ts";
 
 const LINKS = [
+  { href: "/leaderboard", key: "nav.board" },
   { href: "/how-it-works", key: "nav.howItWorks" },
   { href: "/about", key: "nav.about" },
   { href: "/privacy", key: "footer.link.privacy" },
   { href: "/terms", key: "footer.link.terms" },
 ] as const;
 
-/** Site footer: the four static pages and the non-affiliation notice (docs/LAUNCH.md). */
+/** Site footer: the board, the four static pages and the non-affiliation notice (docs/LAUNCH.md). */
 export function Footer() {
   return (
     <footer className="mx-auto w-full max-w-[1200px] px-4 pb-8 pt-10 text-[15px] sm:px-6">

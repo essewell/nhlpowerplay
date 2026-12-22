@@ -375,10 +375,10 @@ function spoken(o: Outcome | null, next: string): string {
   return `${grade}${o.better === null ? "" : `${o.better} `}${(o.narration?.lines ?? []).map((l) => `${l.text}.`).join(" ")} ${next}`.trim();
 }
 
-/** Which sweater goes with which name. */
+/** Which sweater goes with which name. The narrowest phones have no room for it beside the clocks. */
 function Sweater({ coat }: { coat: Coat }) {
   return (
-    <svg width="20" height="17" viewBox="0 0 20 17" className="mr-1.5 inline-block align-[-2px]" aria-hidden="true" stroke={PAINT.board} strokeLinejoin="round">
+    <svg width="20" height="17" viewBox="0 0 20 17" className="mr-1.5 hidden align-[-2px] min-[380px]:inline-block" aria-hidden="true" stroke={PAINT.board} strokeLinejoin="round">
       <path d="M6 1h8l5 4.500-2.500 4-2-1.200V16h-9V8.300l-2 1.200L1 5.500z" fill={coat.base} strokeWidth="1.400" />
       <path d="M5.500 12.500h9" stroke={coat.trim} strokeWidth="2.600" />
     </svg>
