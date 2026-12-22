@@ -209,11 +209,13 @@ export function modeCounts(snap: RunSnapshot): Record<Mode4, number> {
 /** A passer's best move is usually obvious from the goalie: these are the engine's own lateness, in words. ASSUMPTION — tune. */
 const LATE = { BEATEN: 0.45, BEHIND: 0.2 } as const;
 
-/** One line from the bench about what is in front of the man with the puck. Only what the engine models. O(1). */
+/** One line from the bench about what is in front of the man with the puck. Only what the engine models. O(C). */
 export function benchRead(snap: RunSnapshot): string {
   const s = snap.state;
   if (s.phase.kind === "zone_entry") return fillCopy(`bench.read.entry.${s.formationSide}`);
   if (s.phase.kind === "faceoff") return fillCopy(`bench.read.kill.${killStyleOf(snap.input)}`);
+  const outOf = (types: readonly string[]): boolean => snap.options.every((o) => !types.includes(o.call.type) || o.cutByClock);
+  if (outOf(["pass", "skate", "set_play"]) && !outOf(["shoot"])) return fillCopy("bench.read.last");
   if (s.goalie.late >= LATE.BEATEN) return fillCopy(s.arrival?.how === "rebound" ? "bench.read.rebound" : "bench.read.beaten");
   if (s.goalie.late >= LATE.BEHIND) return fillCopy("bench.read.behind");
   return fillCopy(`bench.read.set.${killStyleOf(snap.input)}`);

@@ -310,7 +310,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
     if (shots === undefined) {
       const sk = standing(me.id, me.spot);
       shots = worthwhile(legalShots(me.spot, arrival).flatMap((o) => CORNERS.map((corner) =>
-        shotNumbers(un(shotOdds(input, sk, o, corner, pk, goalie, screened))))));
+        shotNumbers(un(shotOdds(input, sk, o, corner, pk, goalie, screened, arrival))))));
       shotMemo.set(shotKey, shots);
     }
     num.push(...shots);

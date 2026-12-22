@@ -105,7 +105,7 @@ export function FilmRoom({ run, reviews }: { run: RunSnapshot; reviews: readonly
                   label={t("film.best")}
                   mark={<span className="tnum shrink-0 text-sm font-semibold">{t("film.loss", { pts: ptsText(review.lossPts) })}</span>}
                 >
-                  {callWords(better, { ...words, detail: true })}
+                  {callWords(better, { ...words, detail: true, unlike: review.call })}
                 </CallLine>
               )}
             </div>

@@ -55,9 +55,6 @@ const restingStation = (s: RunSnapshot): Station => {
   const l = layoutOf(s.state);
   return stationFor(s.state, l.carrier === null ? l.puck : (l.men.get(l.carrier) ?? l.puck));
 };
-/** Same words without the details, so the details are what was wrong with it. */
-const samePlan = (a: Call, b: Call): boolean => (a.type === "faceoff" && b.type === "faceoff" && a.target === b.target)
-  || (a.type === "zone_entry" && b.type === "zone_entry" && a.method === b.method && a.lane === b.lane);
 const isWaiting = (s: RunSnapshot): boolean =>
   s.machineState === "decision" || s.machineState === "faceoffCall" || s.machineState === "zoneEntryCall" || s.machineState === "breakoutCall";
 const orZero = (r: ReturnType<typeof ppRemainingS>): number => (r.ok && r.value !== null ? r.value : 0);
@@ -207,7 +204,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     setHot(null);
     const next: Outcome = {
       call: callWords(call, { ...plain, detail: false }), review, shown: false,
-      better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, { ...plain, detail: samePlan(better, call) }), pts: ptsText(review.lossPts) }),
+      better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, { ...plain, detail: true, unlike: call }), pts: ptsText(review.lossPts) }),
       narration: from < 0 ? null : narrate(snapshot.state.log, from, ctx),
     };
     setOutcome(next);
@@ -426,13 +423,13 @@ function Last({ outcome: o }: { outcome: Outcome }) {
 function Made({ calls }: { calls: readonly Outcome[] }) {
   if (calls.length === 0) return null;
   return (
-    <div className="mt-4 hidden border-t-2 border-ink pt-4 lg:block">
+    <div className="mt-4 hidden min-h-0 overflow-hidden border-t-2 border-ink pt-4 lg:block">
       <h3 className="m-0 mb-2 text-[13px] font-medium text-steel">{fillCopy("bench.made")}</h3>
       <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
         {calls.slice(0, MADE_SHOWN).map((o, i) => (
           <li key={calls.length - i} className="grid grid-cols-[22px_1fr] gap-x-2 leading-snug">
             {o.review === null ? <span /> : <GradeMark grade={o.review.grade} size={20} showWord={false} />}
-            <span className="min-w-0"><span className="block truncate font-semibold">{o.call}</span><span className="block truncate text-[14px] text-ice-shade">{o.narration?.lines[o.narration.lines.length - 1]?.text}</span></span>
+            <span className="min-w-0"><span className="block truncate font-semibold">{o.call}</span><span className="line-clamp-2 text-[14px] text-ice-shade">{o.narration?.lines.map((l) => l.text).join(". ")}</span></span>
           </li>
         ))}
       </ol>

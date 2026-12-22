@@ -245,7 +245,7 @@ export const TEMPO = {
   FULL_SWEEP: 0.62,   // ASSUMPTION — tune: slide (share of the crease) that beats the goalie fully; half wall to far circle is 0.64
   SWEEP_POW: 1.3,     // ASSUMPTION — tune: > 1 makes short passes move him little
   PASS_LATE_MIN: 0.1, // ASSUMPTION — tune: any pass catches him a little (depth, not angle)
-  REBOUND_LATE: 0.45, // ASSUMPTION — tune: a rebound or loose puck won in tight
+  REBOUND_LATE: 0.5, // ASSUMPTION — tune: a rebound or loose puck won in tight
   SET_PLAY_LATE: 0.2, // ASSUMPTION — tune: extra lateness when the shot is committed with the pass
   SET_PLAY_LAG: 0.12, // ASSUMPTION — tune: extra box lag for the same reason
   LAG_MAX: 0.95,      // ASSUMPTION — tune: cap on the box lag
@@ -257,11 +257,12 @@ export const TEMPO = {
 
 /** Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. */
 export const QUALITY = {
-  SET: 0.64,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
-  LATE: 2.0,           // ASSUMPTION — tune: goalie fully late, one-timer
+  SET: 0.58,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
+  LATE: 1.8,           // ASSUMPTION — tune: goalie fully late, one-timer
   CROWD: 0.7,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
   CROWD_SIGMA_FT: 10,  // ASSUMPTION — tune: how close a defender must be to bother him
   CROWD_NET: 0.3,      // ASSUMPTION — tune: the net-front man always has about one defender on him
+  CROWD_LOOSE: 0.7,    // ASSUMPTION — tune: share of that crowding left on a rebound, before anyone finds a stick
   CROWD_MIN: 0.2,      // ASSUMPTION — tune: floor of the crowding factor
   SCREEN: 1.2,         // ASSUMPTION — tune: a teammate at the net front on a shot from distance
   SCREEN_MIN_FT: 25,   // ASSUMPTION — tune: distance from which the screen counts
@@ -287,7 +288,7 @@ export const OZ_BOUNDS = {
 
 /** Duration of each simulated event (integer s). All ASSUMPTION — tune. */
 export const TIME = {
-  SHOT_S: 2,          // ASSUMPTION — tune: a shot to its outcome
+  SHOT_S: 1,          // ASSUMPTION — tune: a shot to its outcome. One second, so at every pause there is still time to shoot
   FACEOFF_S: 2,       // ASSUMPTION — tune: a faceoff to possession
   LOOSE_S: 2,         // ASSUMPTION — tune: a loose-puck battle
   PK_POSSESSION_S: 2, // ASSUMPTION — tune: PK holds the puck before clearing / chance
@@ -320,7 +321,7 @@ export const FACEOFF = {
 export const ENTRY = {
   CARRY_P: 0.85,        // ASSUMPTION — tune: P(controlled carry-in succeeds)
   DROP_P: 0.8,          // ASSUMPTION — tune: P(drop-pass entry succeeds)
-  DUMP_RECOVER_P: 0.45, // ASSUMPTION — tune: P(PP recovers its dump-in)
+  DUMP_RECOVER_P: 0.3, // ASSUMPTION — tune: P(PP recovers its dump-in)
   /**
    * Lane offsets added to the logit of the method's success p. ASSUMPTION — tune. The PK is assumed to
    * shade toward the side the PP last set up on (RunState.formationSide = "strong"), so the opposite

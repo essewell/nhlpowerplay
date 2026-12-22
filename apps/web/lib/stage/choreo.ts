@@ -552,6 +552,8 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
         else if (reason === "game_end" && str(e, "detail") !== "ot_goal") d.cue(t, "buzzer");
         result ??= t;
         flipped = true;
+        // The horn is seen from the bench, wherever the last call was being watched from.
+        if (replay === null) d.cam(t, 520, { at: "bench" });
         t += reason === "sh_goal" || str(e, "detail") === "ot_goal" ? 200 : MS.BUZZER;
         break;
       }

@@ -69,18 +69,18 @@ test("evaluatePause: every fixture, kill and phase gives finite values within wh
   }
   assert.ok(n > 5000);
 });
-test("evaluatePause: the final seconds, when no option fits the clock, are worth nothing", () => {
+test("evaluatePause: with one second left there is still time to shoot, and only to shoot", () => {
   const input = fiveOnFour();
   const s = pauseOf(input, "decision");
   const now = val(absS(s.clock, input.gameType));
-  const late = { ...s, penalties: s.penalties.map((p) => ({ ...p, expiresAtS: now + 1 })) };
-  const ev = val(evaluatePause(late, input));
-  assert.ok(ev.options.every((o) => o.value === 0));
-  assert.equal(ev.best, 0);
-  // With two seconds only a shot (or a short carry) fits; passes are cut and worth nothing.
-  const two = val(evaluatePause({ ...s, penalties: s.penalties.map((p) => ({ ...p, expiresAtS: now + 2 })) }, input));
-  assert.equal(two.options[two.best]?.call.type, "shoot");
-  assert.ok(two.options.filter((o) => o.call.type === "pass").every((o) => o.value === 0));
+  const left = (sec: number): ReturnType<typeof evaluatePause> => evaluatePause({ ...s, penalties: s.penalties.map((p) => ({ ...p, expiresAtS: now + sec })) }, input);
+  const one = val(left(1));
+  assert.equal(one.options[one.best]?.call.type, "shoot");
+  for (const o of one.options) {
+    if (o.call.type === "shoot") assert.ok(o.value > 0);
+    if (o.call.type === "pass" || o.call.type === "set_play") assert.equal(o.value, 0, o.call.type);
+  }
+  assert.ok(bestValue(val(left(5))) >= bestValue(one));
 });
 test("evaluatePause: more time is worth more; a major and a 5-on-3 are worth more than a minor", () => {
   const start = (input: RunInput): number => bestValue(val(evaluatePause(val(initRun(input)), input)));

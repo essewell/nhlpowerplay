@@ -31,6 +31,7 @@ export interface TinGoalie { x: number; y: number; turn: number; /** Glove on th
 
 /** Height of a man in feet: toy scale, bigger than life so numbers read on a phone. */
 export const MAN_FT = 12.5;
+export const WOOD = "#E9B872";
 const GOALIE_FT = 10.5;
 const EDGE = 0.16; // a sheet of tin never quite vanishes edge-on
 
@@ -81,7 +82,7 @@ function stick(ctx: Ctx, s: 1 | -1, swing: number, fromX: number, fromY: number)
   ctx.strokeStyle = PAINT.ink;
   ctx.lineWidth = 5.4;
   ctx.beginPath(); ctx.moveTo(-s * 14, -20); ctx.lineTo(s * 27, 43); ctx.lineTo(s * 40, 45); ctx.stroke();
-  ctx.strokeStyle = "#E9B872";
+  ctx.strokeStyle = WOOD;
   ctx.lineWidth = 2.8;
   ctx.beginPath(); ctx.moveTo(-s * 14, -20); ctx.lineTo(s * 27, 43); ctx.stroke();
   ctx.strokeStyle = PAINT.board;
@@ -273,7 +274,7 @@ export function drawGoalie(ctx: Ctx, v: View, g: TinGoalie): void {
   const bx = -s * (33 + Math.max(0, -s * reach) * 12), byy = -52 - Math.max(0, -high) * 24;
   ctx.strokeStyle = PAINT.ink; ctx.lineWidth = 6; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(bx, byy - 8); ctx.lineTo(-s * 15, -6 - dy); ctx.lineTo(s * 9, -3.5 - dy); ctx.stroke();
-  ctx.strokeStyle = "#E9B872"; ctx.lineWidth = 3;
+  ctx.strokeStyle = WOOD; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(bx, byy - 8); ctx.lineTo(-s * 15, -6 - dy); ctx.lineTo(s * 9, -3.5 - dy); ctx.stroke();
   ctx.beginPath(); ctx.roundRect(bx - 10, byy - 13, 20, 25, 3); inked(ctx, PAINT.board, 2.4);
   // Mask: the old fibreglass kind.

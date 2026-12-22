@@ -37,6 +37,7 @@ export const PLAY_COPY = {
   "bench.meaning.faceoff": "Chance he wins the draw, our estimate",
   "bench.meaning.entry": "Chance you gain the zone, our estimate",
   "bench.meaning.breakout": "Chance it gets out, our estimate",
+  "bench.read.last": "Time for one more shot, and nothing else.",
   "bench.read.beaten": "The goalie is still coming across. Shoot before he's set.",
   "bench.read.behind": "The goalie is a step behind the pass.",
   "bench.read.rebound": "Loose in front and the goalie is down.",
@@ -74,8 +75,8 @@ export const PLAY_COPY = {
   // Outcome narration (lib/play/narrate.ts). Templates only; names and team codes come from the scenario.
   "narrate.unknown": "Play continues",
   "narrate.more": "{n} more plays",
-  "narrate.pass.ok": "Pass to {name} connects",
-  "narrate.pass.ok.set": "Set play: pass to {name} connects",
+  "narrate.pass.ok": "{name} takes the pass",
+  "narrate.pass.ok.set": "{name} gets the feed",
   "narrate.pass.picked": "Pass picked off",
   "narrate.pass.loose": "Pass off target, puck loose",
   "narrate.skate.ok": "{name} skates to the {spot}",

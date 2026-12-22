@@ -82,7 +82,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
 }) {
   const wide = board.choices.length % 2 === 1;
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2.5 lg:h-full">
       <div className="flex flex-col gap-0.5">
         <h2 className="type-wide m-0 text-[20px] leading-tight lg:text-[23px]">{title}</h2>
         <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>

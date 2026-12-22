@@ -4,7 +4,7 @@
  * `paintScene` is pure drawing (no clock, no state): same scene + camera = same picture. O(men + markings).
  */
 import { depthOf, makeView, type Camera, type View, type Viewport } from "./camera.ts";
-import { drawGoalie, drawMan, drawShadow, type TinGoalie, type TinMan } from "./figure-art.ts";
+import { drawGoalie, drawMan, drawShadow, WOOD, type TinGoalie, type TinMan } from "./figure-art.ts";
 import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
@@ -115,9 +115,12 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   for (const m of men) paint(m, (on) => drawShadow(on, view, m.x, m.y, m.z ?? 0));
   const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m)) }));
   items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie) });
-  const puck = scene.puck;
+  const me = aim > 0 ? shooterOf(scene, from) : undefined;
+  const mine = me !== undefined && scene.puck !== null && onStick(scene.puck, from);
+  const puck = mine ? null : scene.puck;
   if (puck !== null) items.push({ d: depthOf(view, puck.x, puck.y) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });
   items.filter((i) => i.d > 2.5).sort((a, b) => b.d - a.d).forEach((i) => i.f());
+  if (me !== undefined) paintOwnStick(ctx, vp, me, aim, mine);
   if (scene.lamp > 0.05) {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
@@ -125,6 +128,38 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
     ctx.fillRect(0, 0, vp.w, vp.h);
     ctx.restore();
   }
+}
+
+/** Puck within this of the shooter, on the ice: still on his blade. */
+const ON_STICK_FT = 9;
+const onStick = (p: { x: number; y: number; z: number }, from: { x: number; y: number }): boolean => p.z < 1 && Math.hypot(p.x - from.x, p.y - from.y) < ON_STICK_FT;
+/** The man the picture is seen through. O(men). */
+const shooterOf = (scene: Scene, from: { x: number; y: number }): SceneMan | undefined =>
+  scene.men.find((m) => m.kit === "you" && Math.hypot(m.x - from.x, m.y - from.y) < SHOOTER_FT / 2);
+
+/** Radians of his own stick per unit of swing: back out of the frame, then up through the puck. */
+const OWN_SWING = 0.5;
+/** His own blade and the puck on it, in the bottom of the frame, swinging as he does. Screen units: 1/100 of the short side. O(1). */
+function paintOwnStick(ctx: Ctx, vp: Viewport, me: SceneMan, aim: number, puck: boolean): void {
+  const u = Math.min(vp.w, vp.h) / 100, s = me.left ? -1 : 1, swing = me.swing ?? 0;
+  ctx.save();
+  // Turned round the hands, below the frame on his own side.
+  ctx.translate(vp.w / 2 - s * 46 * u, vp.h + (34 + (1 - aim) * 50) * u);
+  if (puck) {
+    // The puck waits for the blade to come back.
+    const x = s * 50 * u, y = -42 * u, r = 7.5 * u;
+    ctx.fillStyle = "rgba(22,52,104,0.35)"; ctx.beginPath(); ctx.ellipse(x, y + 1.5 * u, r * 1.15, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#05070F"; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.42, 0, 0, Math.PI); ctx.ellipse(x, y - 3.4 * u, r, r * 0.42, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2A3146"; ctx.beginPath(); ctx.ellipse(x, y - 3.4 * u, r, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.rotate(-s * swing * OWN_SWING);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const heel: [number, number] = [s * 34 * u, -38 * u], toe: [number, number] = [s * 62 * u, -39 * u];
+  const path = (): void => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(...heel); ctx.lineTo(...toe); };
+  path(); ctx.strokeStyle = PAINT.ink; ctx.lineWidth = 8.4 * u; ctx.stroke();
+  path(); ctx.strokeStyle = WOOD; ctx.lineWidth = 5 * u; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(heel[0] + s * 6 * u, heel[1]); ctx.lineTo(...toe); ctx.strokeStyle = PAINT.board; ctx.stroke();
+  ctx.restore();
 }
 
 /** Lamp down over the table, one pool of light left on the man with the puck. Men are drawn after, at full colour. */

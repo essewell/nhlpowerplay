@@ -690,7 +690,7 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (here === undefined || !legalShots(here, v.s.arrival).includes(call.option)) {
         return err(`shot option ${call.option} is not available from ${String(here)} here`);
       }
-      const shot = shotOdds(v.input, c.value, call.option, call.corner, v.s.pkPos, v.s.goalie, isScreened(v.s.ppSpots, c.value.id));
+      const shot = shotOdds(v.input, c.value, call.option, call.corner, v.s.pkPos, v.s.goalie, isScreened(v.s.ppSpots, c.value.id), v.s.arrival);
       if (!shot.ok) return shot;
       return done(option(v, call, shot.value.pGoal, shotBreakdown(shot.value), TIME.SHOT_S),
         { kind: "shoot", shooterId: c.value.id, at: copyVec(c.value.pos), shot: shot.value });

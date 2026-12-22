@@ -262,6 +262,11 @@ test("callWords edge: detail adds the taker and the setup, and only when known",
   assert.equal(callWords({ type: "faceoff", takerId: 999, target: "half_wall" }, d), "Win the draw to the half wall");
   assert.equal(callWords({ type: "zone_entry", method: "carry", lane: "left", formation: "one_three_one" }, d), "Carry it in, left side, into the 1-3-1");
   assert.equal(callWords({ type: "zone_entry", method: "carry", lane: "left" }, d), "Carry it in, left side");
+  // Next to your own call, only what is different is said.
+  const draw = { type: "faceoff", takerId: 1, target: "half_wall", formation: "one_three_one" } as const;
+  assert.equal(callWords({ ...draw, formation: "umbrella" }, { ...d, unlike: draw }), "Win the draw to the half wall, into the umbrella");
+  assert.equal(callWords({ ...draw, target: "back" }, { ...d, unlike: draw }), "Win the draw straight back");
+  assert.equal(callWords({ type: "zone_entry", method: "drop", lane: "left", formation: "umbrella" }, { ...d, unlike: { type: "zone_entry", method: "carry", lane: "left", formation: "umbrella" } }), "Drop pass, left side");
 });
 
 test("sameCall: field for field, whatever the key order; undefined equals missing", () => {

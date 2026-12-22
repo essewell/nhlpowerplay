@@ -206,6 +206,8 @@ export interface CallContext {
   goalie: RunSnapshot["input"]["pk"]["goalie"];
   /** Also say who takes the draw and which setup follows an entry: the parts that can be all that differs. */
   detail?: boolean;
+  /** The call it is shown next to: details they share are left out. */
+  unlike?: Call;
 }
 
 const place = (spot: SpotName): string => t(`place.${spot}`);
@@ -225,12 +227,17 @@ export function callWords(call: Call, ctx: CallContext): string {
       return t("call.setPlay", { play: t(`call.play.${call.id}`) });
     case "faceoff": {
       const words = t(`call.faceoff.${call.target}`);
-      const name = ctx.detail === true ? lastNameOf(ctx, call.takerId) : null;
-      return name === null ? words : t("call.faceoff.taker", { call: words, name });
+      if (ctx.detail !== true) return words;
+      const old = ctx.unlike?.type === "faceoff" ? ctx.unlike : null;
+      const name = old?.takerId === call.takerId ? null : lastNameOf(ctx, call.takerId);
+      const taken = name === null ? words : t("call.faceoff.taker", { call: words, name });
+      return call.formation === undefined || (old !== null && old.formation === call.formation) ? taken
+        : t("call.setup", { call: taken, formation: t(`call.formation.${call.formation}`) });
     }
     case "zone_entry": {
       const words = t(`call.entry.${call.method}`, { lane: t(`call.lane.${call.lane ?? "middle"}`) });
-      if (ctx.detail !== true || call.formation === undefined) return words;
+      const same = ctx.unlike?.type === "zone_entry" && ctx.unlike.formation === call.formation;
+      if (ctx.detail !== true || call.formation === undefined || same) return words;
       return t("call.setup", { call: words, formation: t(`call.formation.${call.formation}`) });
     }
     case "breakout":
