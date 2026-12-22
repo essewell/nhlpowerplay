@@ -7,8 +7,10 @@ does, so there is no anonymous sign-in, no auth setting, no policy and no public
 From the repo root, on a machine signed in to the Supabase account that owns the project **PowerPlay**. Any other project
 on the account (a work one, for example) must not be touched: if PowerPlay is not in the list, stop.
 
+0. `npx supabase --version`. On 3.x add `--remote` to every `db` and `migration` command below: without it they mean a local
+   database, and succeed without touching the project. On 2.x they already mean the linked project.
 1. `npx supabase login`, then `npx supabase projects list`. Copy the reference id of the project named PowerPlay.
-2. `npx supabase link --project-ref <that id>`. If it asks for the database password, the owner types it.
+2. `npx supabase link --project-ref <that id>`. If it asks for the database password, the owner types it in the terminal.
 3. `npx supabase db push --dry-run` must list exactly one migration, `20261222170000_leaderboard.sql`.
 4. `npx supabase db push`, then `npx supabase migration list`: local and remote show the same one.
 5. Leave every project setting as it comes. The Data API has to stay on (it is by default) with the `public` schema exposed.

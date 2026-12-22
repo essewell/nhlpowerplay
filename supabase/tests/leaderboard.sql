@@ -27,6 +27,10 @@ begin
       end;
       reset role;
     end loop;
+    foreach q in array array['daily_board(date,text,int)', 'remove_player(text)', 'post_daily_score(date,text,text,int,numeric,boolean,jsonb,text,int)'] loop
+      assert not has_function_privilege(r, 'public.' || q, 'execute'), r || ' may call ' || q;
+    end loop;
+    assert not has_table_privilege(r, 'public.daily_scores', 'select, insert, update, delete, truncate'), r || ' has a table grant';
   end loop;
   -- And if someone grants the table back by mistake, RLS still shows no rows and takes none.
   assert (select relrowsecurity from pg_class where oid = 'public.daily_scores'::regclass), 'RLS is off';
