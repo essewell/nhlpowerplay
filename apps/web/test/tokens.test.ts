@@ -2,68 +2,50 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { compareTokens, parseCssColors, parseDesignTokens } from "./design-tokens.ts";
+import { GRADE_FACE } from "../lib/share/grade-art.ts";
+import { THEME_COLOR } from "../lib/site.ts";
+import { PAINT } from "../lib/stage/paint.ts";
+import { contrast } from "../lib/stage/colour.ts";
+import { compareTokens, kebab, paintTokens, parseCssColors } from "./design-tokens.ts";
 
-const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
+const colors = parseCssColors(css);
+const paint = paintTokens(PAINT, GRADE_FACE);
 
-const MD = [
-  "| Token | Value | Use |",
-  "| --- | --- | --- |",
-  "| bg | #0B1220 | Page ground |",
-  "| pp | #9CCBFF / fill #13305A | Your skaters |",
-  "| grade-best | #2E9E6B + ✓ | Best call |",
-].join("\n");
-
-test("real globals.css matches every DESIGN.md colour token", () => {
-  const design = parseDesignTokens(read("../../../docs/DESIGN.md"));
-  const css = parseCssColors(read("../app/globals.css"));
-  assert.ok(design.size >= 18, `expected the full token table, got ${design.size}`);
-  assert.deepEqual(compareTokens(design, css), []);
+test("every colour in globals.css is the rink's own paint, same name and hex", () => {
+  assert.ok(colors.size >= 20, `expected the full palette, got ${colors.size}`);
+  assert.deepEqual(compareTokens(paint, colors), []);
 });
 
-test("parses plain, fill and icon-suffixed rows; skips header and separator", () => {
-  const t = parseDesignTokens(MD);
-  assert.deepEqual([...t.entries()], [
-    ["bg", "#0B1220"],
-    ["pp", "#9CCBFF"],
-    ["pp-fill", "#13305A"],
-    ["grade-best", "#2E9E6B"],
-  ]);
+test("the browser theme colour is the room", () => assert.equal(THEME_COLOR, PAINT.room));
+
+test("text pairs used on the page pass WCAG AA (4.5:1)", () => {
+  const pairs: [string, string][] = [
+    ["board", "room"], ["board", "room-lit"], ["board", "room-deep"], ["steel", "room"], ["steel", "room-lit"],
+    ["steel", "room-deep"], ["steel", "casing"], ["kick", "room"], ["kick", "room-deep"], ["ink", "kick"], ["ink", "board"], ["line", "board"],
+    ["board", "kill"], ["board", "blue"],
+  ];
+  for (const [fg, bg] of pairs) {
+    const ratio = contrast(colors.get(fg) ?? "", colors.get(bg) ?? "");
+    assert.ok(ratio >= 4.5, `${fg} on ${bg} is ${ratio.toFixed(2)}`);
+  }
 });
 
-test("edge: missing CSS token is reported", () => {
-  const css = parseCssColors("--color-bg: #0B1220;\n--color-pp: #9CCBFF;\n--color-grade-best: #2E9E6B;");
-  assert.deepEqual(compareTokens(parseDesignTokens(MD), css), ["missing --color-pp-fill (design #13305A)"]);
+test("edge: a drifted hex and an invented colour are both reported", () => {
+  const bad = parseCssColors("--color-room: #000000;\n--color-teal: #00FFFF;");
+  assert.deepEqual(compareTokens(paint, bad), ["--color-room is #000000, the paint is #122C86", "--color-teal is not a paint"]);
 });
 
-test("edge: hex mismatch is reported", () => {
-  const css = parseCssColors(
-    "--color-bg: #000000;\n--color-pp: #9CCBFF;\n--color-pp-fill: #13305A;\n--color-grade-best: #2E9E6B;",
-  );
-  assert.deepEqual(compareTokens(parseDesignTokens(MD), css), ["--color-bg is #000000, design says #0B1220"]);
+test("edge: hex comparison ignores case; CRLF and non-colour vars are skipped", () => {
+  const t = parseCssColors("  --radius-part: 4px;\r\n  --color-room: #122c86;\r\n");
+  assert.deepEqual([...t.entries()], [["room", "#122C86"]]);
+  assert.deepEqual(compareTokens(paint, t), []);
 });
 
-test("edge: hex comparison is case-insensitive", () => {
-  const css = parseCssColors(
-    "--color-bg: #0b1220;\n--color-pp: #9ccbff;\n--color-pp-fill: #13305a;\n--color-grade-best: #2e9e6b;",
-  );
-  assert.deepEqual(compareTokens(parseDesignTokens(MD), css), []);
-});
+test("edge: an empty stylesheet is an error, not a silent pass", () =>
+  assert.deepEqual(compareTokens(paint, parseCssColors("")), ["no colour tokens found in the CSS"]));
 
-test("edge: empty design doc is an error, not a silent pass", () => {
-  assert.deepEqual(compareTokens(parseDesignTokens(""), parseCssColors("--color-bg: #0B1220;")), [
-    "no tokens found in design doc",
-  ]);
-});
-
-test("edge: CRLF line endings and non-colour CSS vars", () => {
-  const t = parseDesignTokens(MD.replaceAll("\n", "\r\n"));
-  assert.equal(t.get("pp-fill"), "#13305A");
-  const css = parseCssColors("  --radius-sm: 10px;\r\n  --color-bg: #0B1220;\r\n");
-  assert.deepEqual([...css.entries()], [["bg", "#0B1220"]]);
-});
-
-test("edge: rows without a hex (e.g. prose tables) are ignored", () => {
-  const t = parseDesignTokens("| Type | Barlow Condensed | headings |\n| radius | 10 | cards |");
-  assert.equal(t.size, 0);
+test("kebab: camel case to css names", () => {
+  assert.equal(kebab("roomDeep"), "room-deep");
+  assert.equal(kebab("ink"), "ink");
 });

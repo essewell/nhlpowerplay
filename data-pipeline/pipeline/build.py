@@ -6,9 +6,10 @@ Run from the repo root (`powerplay-data/`):
     python -m pipeline.build ingest --seasons all --types 2,3
     python -m pipeline.build ratings
     python -m pipeline.build curate
-    python -m pipeline.build schedule --start 2026-11-01
+    python -m pipeline.build schedule --start 2026-12-22
     python -m pipeline.build export
-    python -m pipeline.build all --seasons all --types 3 --start 2026-11-01   # every stage after probe
+    python -m pipeline.build reschedule --start 2026-12-22   # only reorder the exported schedule.json (no DB)
+    python -m pipeline.build all --seasons all --types 3 --start 2026-12-22   # every stage after probe
 
 `all` is resumable: rerun it after an interruption and cached responses are reused.
 
@@ -415,7 +416,14 @@ def build_mined(conn: sqlite3.Connection, reader: Any, limit: int = config.DAILY
             excluded.append((sid, "not_playable", f"after rebuild: pp_remaining_s={fresh['pp_remaining_s']}, "
                                                   f"start_t={fresh['start_t']}, end_t={fresh['end_t']}"))
             continue
-        scen = scenarios.scenario_from_segment(seg, game.header, game.roster, game.shifts, sid)
+        scen = scenarios.scenario_from_segment(
+            seg, game.header, game.roster, game.shifts, sid,
+            stage="P" if game.header.game_type == config.GAME_TYPE_PLAYOFF else "R")
+        # The app's schema requires these; everything in them comes from the play-by-play itself.
+        pp, pk = scen["pp"]["abbrev"], scen["pk"]["abbrev"]
+        scen["narrative"] = {"title": f"{pp} power play against {pk}, {game.header.date}",
+                             "sources": [config.WEB_BASE + config.PBP_PATH.format(game_id=gid)]}
+        scen["verification"] = {"status": "built_from_pbp", "warnings": []}
         try:
             scenarios.validate_scenario(scen)
         except scenarios.ScenarioInvalid as exc:
@@ -433,7 +441,6 @@ def cmd_schedule(conn: sqlite3.Connection, start: date, client: Any) -> int:
     Exclusions are logged to data/schedule_failures.log and counted by reason.
     """
     reader = replace(client, cache_only=True) if isinstance(client, NhlClient) else client
-    curated = [sid for (sid,) in conn.execute("SELECT scenario_id FROM scenarios WHERE kind='curated' ORDER BY scenario_id")]
     mined, excluded = build_mined(conn, reader)
     with conn:
         # Rebuild the mined pool from scratch: otherwise scenarios mined by an
@@ -446,21 +453,46 @@ def cmd_schedule(conn: sqlite3.Connection, start: date, client: Any) -> int:
             drama = scen.pop("drama")
             conn.execute("INSERT OR IGNORE INTO scenarios VALUES (?,?,?,?)",
                          (scen["id"], "mined", drama, json.dumps(scen)))
+        scens = [json.loads(p) for (p,) in conn.execute("SELECT payload_json FROM scenarios")]
         conn.executemany("INSERT INTO daily_schedule VALUES (?,?)",
                          [(d["date"], d["scenario_id"]) for d in
-                          scenarios.daily_schedule(curated, [x["id"] for x in mined], start)])
+                          scenarios.daily_schedule(scens, curated_order(), start)])
     by_reason = Counter(reason for _, reason, _ in excluded)
     detail = f" ({', '.join(f'{k} {v}' for k, v in sorted(by_reason.items()))})" if excluded else ""
-    print(f"schedule: {len(curated)} curated + {len(mined)} mined from {start.isoformat()}; "
+    print(f"schedule: {len(scens) - len(mined)} curated + {len(mined)} mined from {start.isoformat()}; "
           f"{len(excluded)} excluded{detail}")
     _report_failures([f"{sid}: {reason}: {msg}" for sid, reason, msg in excluded], "schedule")
     return 0
 
 
+def curated_order() -> list[str]:
+    """Curated ids in file order, which is their Daily order (the first one is day 1). O(M)."""
+    return [need(m, "id") for m in need(json.loads(CURATED_PATH.read_text(encoding="utf-8")), "moments")]
+
+
+def cmd_reschedule(start: date, out: Path = config.EXPORT_DIR) -> int:
+    """Rewrite <out>/schedule.json and endless_index.json from the exported scenarios alone (no DB, cache or network). O(bytes)."""
+    scens = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((out / "scenarios").glob("*.json"))]
+    if not scens:
+        print(f"reschedule: no scenarios in {out / 'scenarios'}; nothing written", file=sys.stderr)
+        return 1
+    rows = scenarios.daily_schedule(scens, curated_order(), start)
+    _dump_json(out / "schedule.json", rows)
+    ids = sorted(r["scenario_id"] for r in rows)
+    _dump_json(out / "endless_index.json", ids)
+    _remove_stale_scenarios(out / "scenarios", set(ids))  # second copies of one real power play
+    print(f"reschedule: {len(rows)} days, {rows[0]['date']} to {rows[-1]['date']}")
+    return 0
+
+
+def _dump_json(path: Path, obj: Any) -> None:
+    path.write_text(json.dumps(obj, separators=(",", ":")), encoding="utf-8")
+
+
 def cmd_export(conn: sqlite3.Connection, out: Path = config.EXPORT_DIR) -> int:
     out.mkdir(parents=True, exist_ok=True)
     def dump(name: str, obj: Any) -> None:
-        (out / name).write_text(json.dumps(obj, separators=(",", ":")), encoding="utf-8")
+        _dump_json(out / name, obj)
     cur = conn.execute("SELECT * FROM base_rates WHERE scope='all'")
     cols = [c[0] for c in cur.description]
     dump("base_rates.json", [dict(zip(cols, r)) for r in cur])
@@ -469,11 +501,14 @@ def cmd_export(conn: sqlite3.Connection, out: Path = config.EXPORT_DIR) -> int:
         cols = [c[0] for c in cur.description]
         dump(f"{table}.json", [dict(zip(cols, r)) for r in cur])
     dump("schedule.json", [{"date": d, "scenario_id": s} for d, s in conn.execute("SELECT * FROM daily_schedule ORDER BY play_date")])
-    endless = [sid for (sid,) in conn.execute("SELECT scenario_id FROM scenarios ORDER BY scenario_id")]
+    endless = [sid for (sid,) in conn.execute("SELECT DISTINCT scenario_id FROM daily_schedule ORDER BY scenario_id")]
     dump("endless_index.json", endless)
     scen_dir = out / "scenarios"
     scen_dir.mkdir(exist_ok=True)
+    keep = set(endless)
     for sid, payload in conn.execute("SELECT scenario_id, payload_json FROM scenarios"):
+        if sid not in keep:
+            continue
         (scen_dir / f"{sid}.json").write_text(payload, encoding="utf-8")
     removed = _remove_stale_scenarios(scen_dir, set(endless))
     print(f"exported to {out} ({len(endless)} scenarios; removed {removed} stale scenario file(s))")
@@ -514,6 +549,8 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("ingest"); i.add_argument("--seasons", default="all"); i.add_argument("--types", default="2,3")
     sub.add_parser("ratings"); sub.add_parser("curate"); sub.add_parser("export")
     s = sub.add_parser("schedule"); s.add_argument("--start", required=True)
+    r = sub.add_parser("reschedule", help="rewrite data/export/schedule.json from the exported scenarios")
+    r.add_argument("--start", required=True)
     al = sub.add_parser("all", help="ingest -> ratings -> curate -> schedule -> export")
     al.add_argument("--seasons", default="all"); al.add_argument("--types", default="2,3")
     al.add_argument("--start", required=True)
@@ -522,6 +559,8 @@ def main(argv: list[str] | None = None) -> int:
     client = NhlClient(offline=a.offline)
     if a.cmd == "probe":
         return cmd_probe(client, a.game_id, a.date)
+    if a.cmd == "reschedule":
+        return cmd_reschedule(date.fromisoformat(a.start))
     seasons: list[str] = []
     types: list[int] = []
     if a.cmd in ("ingest", "all"):

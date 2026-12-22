@@ -50,6 +50,12 @@ BOXSCORE_PATH = "/v1/gamecenter/{game_id}/boxscore"
 SCORE_BY_DATE_PATH = "/v1/score/{date}"
 SHIFTS_PATH = "/en/shiftcharts?cayenneExp=gameId={game_id}"
 GAMES_BY_SEASON_PATH = "/en/game?cayenneExp=season={season}%20and%20gameType={game_type}"
+# The listing above answers HTTP 400 "Invalid filter" (seen 2026-12-22); playoffs fall back to the bracket.
+PLAYOFF_CAROUSEL_PATH = "/v1/playoff-series/carousel/{season}/"
+PLAYOFF_SERIES_PATH = "/v1/schedule/playoff-series/{season}/{letter}"
+PLAYED_GAME_STATES = frozenset({"OFF", "FINAL"})
+# The 2019-20 bubble's seeding round robin belongs to no series, so the bracket omits it.
+PLAYOFF_ROUND_ROBIN_IDS = {"20192020": tuple(2019030000 + n for n in (*range(1, 7), *range(11, 17)))}
 
 # ---------------------------------------------------------------------------
 # HTTP behaviour
@@ -230,6 +236,11 @@ STAGE_WEIGHT = {"R": 1.0, "P": 2.5, "CONF_FINAL": 3.0, "SCF": 4.0}  # ASSUMPTION
 OVERTIME_BONUS = 2.0                    # ASSUMPTION
 CLOSE_GAME_MAX_DIFF = 1
 DAILY_POOL_SIZE = 400
+# Daily order (scenarios.daily_schedule). All ASSUMPTION: editorial pacing, tune.
+CURATED_SPACING_DAYS = 9.5              # curated moments land on days 1, 11, 20, 30, 39, 49, ...
+LATE_CLOSE_FIRST_DAYS = 30              # late-and-close scenarios are taken first this long
+SCHEDULE_SEED = 20261222                # launch date; change it to reshuffle
+SCHEDULE_ATTEMPTS = 200                 # shuffles tried before a team/season clash is accepted
 LATE_PERIOD = 3
 CLOSENESS_WEIGHT = {0: 1.0, 1: 1.0, 2: 0.4}  # |score diff| -> weight; else CLOSENESS_FLOOR
 CLOSENESS_FLOOR = 0.1

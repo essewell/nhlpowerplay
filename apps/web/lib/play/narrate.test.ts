@@ -29,7 +29,7 @@ const texts = (n: ReturnType<typeof narrate>): string[] => n.lines.map((l) => l.
 test("happy path: connected pass -> one good line, 3 s off the clock", () => {
   const log = [call(100), draw("pass", 103, true, { to: 2 })];
   const n = narrate(log, 0, ctx);
-  assert.deepEqual(texts(n), ["Pass to Bravo connects"]);
+  assert.deepEqual(texts(n), ["Bravo takes the pass"]);
   assert.equal(n.elapsedS, 3);
   assert.equal(n.tone, "good");
 });
@@ -52,7 +52,7 @@ test("faceoff lost names the other team, loss then clear then regroup is grouped
     draw("breakout", 13, true, { method: "pass" }, true),
   ];
   const n = narrate(log, 0, ctx);
-  assert.deepEqual(texts(n), ["Faceoff lost, BBB wins it back", "BBB clear the zone", "Regroup · 0:12 off the clock"]);
+  assert.deepEqual(texts(n), ["Faceoff lost, BBB wins it back", "BBB clear the zone", "Regroup, 0:12 off the clock"]);
   assert.equal(n.elapsedS, 13);
   assert.equal(n.tone, "bad");
 });

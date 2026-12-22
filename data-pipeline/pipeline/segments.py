@@ -119,6 +119,7 @@ def build_segments(header: GameHeader, events: list[Event]) -> list[PpSegment]:
     segments: list[PpSegment] = []
     current: PpSegment | None = None
     home_score = away_score = 0
+    last_live_t = 0  # latest event of the open segment that still showed the advantage
     last_penalty_by_team: dict[int, Event] = {}
     # (period, start_t) -> (index into segments, is a flicker). Lets a real
     # segment supersede a flicker that already claimed its slot, in either
@@ -157,6 +158,14 @@ def build_segments(header: GameHeader, events: list[Event]) -> list[PpSegment]:
         assert current is not None
         current.outcome = outcome
         current.end_t = ev.t if ev.period == current.period else config.PERIOD_LENGTH_S
+        # ev is only the first event logged without the advantage. The box, as of the last
+        # event that had it (later calls included), says when it really ended.
+        if outcome == OUTCOME_NO_GOAL:
+            end_abs = replay.at(current.period, last_live_t, current.pp_team_id).advantage_end_abs
+            if end_abs is None:  # that event sits on the expiry second itself: look just before it
+                end_abs = replay.at(current.period, max(last_live_t - 1, 0), current.pp_team_id).advantage_end_abs
+            if end_abs is not None and end_abs - _abs_t(current.period, 0) >= last_live_t:
+                current.end_t = min(current.end_t, end_abs - _abs_t(current.period, 0))
         append(current)
         current = None
 
@@ -169,7 +178,9 @@ def build_segments(header: GameHeader, events: list[Event]) -> list[PpSegment]:
 
         if ev.kind == config.EV_GOAL:
             if current is not None:
-                if ev.team_id == current.pp_team_id:
+                if ev.situation is not None and not ev.situation.is_power_play(current.pp_is_home):
+                    close(OUTCOME_NO_GOAL, ev)  # advantage already over: an even-strength goal, either way
+                elif ev.team_id == current.pp_team_id:
                     current.goal_event_id = ev.event_id
                     current.scorer_id, current.assist1_id, current.assist2_id = ev.player1, ev.player2, ev.player3
                     current.goalie_id = ev.goalie
@@ -193,6 +204,7 @@ def build_segments(header: GameHeader, events: list[Event]) -> list[PpSegment]:
                 close(OUTCOME_NO_GOAL, ev)
             else:
                 _collect(current, ev)
+                last_live_t = ev.t
                 continue
 
         if current is None and (home_pp or away_pp):
@@ -231,6 +243,7 @@ def build_segments(header: GameHeader, events: list[Event]) -> list[PpSegment]:
                 restart_t=restart.t,
                 strength_source=source,
             )
+            last_live_t = restart.t
             _collect(current, ev)
 
     if current is not None:

@@ -1,0 +1,208 @@
+/**
+ * What the stage can show at one instant, and how to paint it. A Scene is plain data: the choreographer makes one
+ * per frame, the home screen and share card make one by hand, the film room makes one from a saved pause.
+ * `paintScene` is pure drawing (no clock, no state): same scene + camera = same picture. O(men + markings).
+ */
+import { depthOf, makeView, type Camera, type View, type Viewport } from "./camera.ts";
+import { drawGoalie, drawMan, drawShadow, WOOD, type TinGoalie, type TinMan } from "./figure-art.ts";
+import { PLAIN, type Kits } from "./kits.ts";
+import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
+import { PAINT, type Ctx } from "./paint.ts";
+import { drawTable } from "./rink-art.ts";
+
+export interface SceneMan extends TinMan { id: number }
+export interface Scene {
+  /** What each side is wearing. */
+  kits: Kits;
+  men: SceneMan[];
+  goalie: TinGoalie;
+  /** null while it is in someone's glove or out of play. */
+  puck: { x: number; y: number; z: number; trail?: [number, number, number][] } | null;
+  /** Goal lamp 0..1. */
+  lamp: number;
+  /** House lights 0..1 (up on a goal). */
+  house: number;
+  /** Crowd hop amplitude in feet and its phase. */
+  cheer: number;
+  cheerPhase: number;
+  /** Twine pushed out by a goal: 0..1 at (y, z). */
+  bulge: { amount: number; y: number; z: number };
+  /** Pause light: 0 = play, 1 = table dimmed except the carrier's spotlight at (x, y). */
+  hush: number;
+  spot: { x: number; y: number };
+  /** 0..1: aiming, from `aimFrom`. Only men on the line to the net stay, see-through, so the shooter can pick a corner. */
+  aim?: number;
+  aimFrom?: { x: number; y: number };
+  /** Paint a yellow ring on the ice at `spot`: the man the call is for. */
+  ring?: boolean;
+}
+
+/** Camera stations. `bench` is where the game is played; the others are visited. */
+export const CAMERAS = {
+  bench: { pos: { x: -44, y: 0, z: 92 }, look: { x: 60, y: 0, z: 0 }, fov: 43 },
+  /** Wide desktop stage: lower and longer, the whole width of the ice. */
+  benchWide: { pos: { x: -46, y: 0, z: 62 }, look: { x: 62, y: 0, z: 2 }, fov: 34 },
+  entry: { pos: { x: -92, y: 0, z: 86 }, look: { x: 14, y: 0, z: 0 }, fov: 43 },
+} as const satisfies Record<string, Camera>;
+
+export const EMPTY_SCENE: Omit<Scene, "men" | "goalie" | "puck"> = {
+  kits: PLAIN, lamp: 0, house: 0, cheer: 0, cheerPhase: 0, bulge: { amount: 0, y: 0, z: 2 }, hush: 0, spot: { x: 60, y: 0 },
+};
+
+/** A man this close to the line from the shooter to the net is a screen worth seeing, this solid. */
+const SCREEN_FT = 4;
+/** ...and this close to the net. Anyone nearer the camera would be a wall of colour. */
+const SCREEN_DEEP_FT = 13;
+const SCREEN_SOLID = 0.35;
+/** The shooter himself, and anyone standing on his toes, is behind the camera. */
+const SHOOTER_FT = 7;
+
+/** O(1). Does this man stand between the shooter and the net? */
+function screens(m: { x: number; y: number }, from: { x: number; y: number }): boolean {
+  const dx = GOAL.x - from.x, dy = -from.y, len = Math.hypot(dx, dy);
+  if (len === 0) return false;
+  const along = ((m.x - from.x) * dx + (m.y - from.y) * dy) / len;
+  return along > SHOOTER_FT && along < len && len - along < SCREEN_DEEP_FT && Math.abs((m.x - from.x) * dy - (m.y - from.y) * dx) / len < SCREEN_FT;
+}
+
+/** One sheet of glass to draw a see-through man on, so his arm does not show through his sweater. Made on first use. */
+let glass: HTMLCanvasElement | null = null;
+/** Paint `f` as one flat picture at `alpha`, inside the box (CSS px). Falls back to plain alpha outside a browser. O(1). */
+function seeThrough(ctx: Ctx, alpha: number, box: { x: number; y: number; w: number; h: number }, f: (on: Ctx) => void): void {
+  const { width, height } = ctx.canvas ?? { width: 0, height: 0 };
+  if (glass === null && typeof document !== "undefined") glass = document.createElement("canvas");
+  const on = glass?.getContext("2d") ?? null;
+  ctx.save();
+  if (glass === null || on === null || width === 0) { ctx.globalAlpha = alpha; f(ctx); ctx.restore(); return; }
+  if (glass.width !== width || glass.height !== height) { glass.width = width; glass.height = height; }
+  const m = ctx.getTransform();
+  const x = Math.max(0, Math.floor(box.x * m.a + m.e)), y = Math.max(0, Math.floor(box.y * m.d + m.f));
+  const w = Math.min(width - x, Math.ceil(box.w * m.a)), h = Math.min(height - y, Math.ceil(box.h * m.d));
+  if (w > 0 && h > 0) {
+    on.setTransform(1, 0, 0, 1, 0, 0);
+    on.clearRect(x, y, w, h);
+    on.setTransform(m);
+    f(on);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(glass, x, y, w, h, x, y, w, h);
+  }
+  ctx.restore();
+}
+/** Everything a man and his reflection can cover on screen. O(1). */
+function boxOf(view: View, m: SceneMan): { x: number; y: number; w: number; h: number } {
+  const { x, y, s } = projectSpot(view, m);
+  return { x: x - s * MAN_BOX.SIDE_FT, y: y - s * MAN_BOX.UP_FT, w: s * MAN_BOX.SIDE_FT * 2, h: s * (MAN_BOX.UP_FT + MAN_BOX.DOWN_FT) };
+}
+/** Drawn size with the stick out; the figures are taller than men (MAN_FT). */
+const MAN_BOX = { SIDE_FT: 10, UP_FT: 15, DOWN_FT: 11 } as const;
+
+const hop = (s: Scene) => (i: number): number => (s.cheer <= 0 ? 0 : s.cheer * Math.max(0, Math.sin(s.cheerPhase * 9 + i * 1.7)));
+
+/** The parts that only change with the camera (and the crowd's hop). Cache this layer while both are still. */
+export function paintTable(ctx: Ctx, view: View, scene: Scene): void {
+  drawTable(ctx, view, hop(scene), scene.house);
+}
+
+export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
+  const { vp } = view;
+  drawLamp(ctx, view, scene.lamp);
+  if (scene.hush > 0.01) paintHush(ctx, view, scene);
+  if (scene.hush > 0.01 && scene.ring === true) paintRing(ctx, view, scene);
+  drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z);
+  drawNetFrame(ctx, view);
+  const aim = scene.aim ?? 0, from = scene.aimFrom ?? scene.spot;
+  const shown = (m: SceneMan): number => (aim <= 0 ? 1 : 1 - aim * (screens(m, from) ? 1 - SCREEN_SOLID : 1));
+  const men = scene.men.filter((m) => shown(m) > 0.02);
+  const paint = (m: SceneMan, f: (on: Ctx) => void): void => { const a = shown(m); if (a >= 1) f(ctx); else seeThrough(ctx, a, boxOf(view, m), f); };
+  for (const m of men) paint(m, (on) => drawShadow(on, view, m.x, m.y, m.z ?? 0));
+  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m, scene.kits[m.kit])) }));
+  items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie, scene.kits.kill) });
+  const me = aim > 0 ? shooterOf(scene, from) : undefined;
+  const mine = me !== undefined && scene.puck !== null && onStick(scene.puck, from);
+  const puck = mine ? null : scene.puck;
+  if (puck !== null) items.push({ d: depthOf(view, puck.x, puck.y) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });
+  items.filter((i) => i.d > 2.5).sort((a, b) => b.d - a.d).forEach((i) => i.f());
+  if (me !== undefined) paintOwnStick(ctx, vp, me, aim, mine);
+  if (scene.lamp > 0.05) {
+    ctx.save();
+    ctx.globalCompositeOperation = "soft-light";
+    ctx.fillStyle = `rgba(255,30,50,${0.5 * scene.lamp})`;
+    ctx.fillRect(0, 0, vp.w, vp.h);
+    ctx.restore();
+  }
+}
+
+/** Puck within this of the shooter, on the ice: still on his blade. */
+const ON_STICK_FT = 9;
+const onStick = (p: { x: number; y: number; z: number }, from: { x: number; y: number }): boolean => p.z < 1 && Math.hypot(p.x - from.x, p.y - from.y) < ON_STICK_FT;
+/** The man the picture is seen through. O(men). */
+const shooterOf = (scene: Scene, from: { x: number; y: number }): SceneMan | undefined =>
+  scene.men.find((m) => m.kit === "you" && Math.hypot(m.x - from.x, m.y - from.y) < SHOOTER_FT / 2);
+
+/** Radians of his own stick per unit of swing: back out of the frame, then up through the puck. */
+const OWN_SWING = 0.5;
+/** His own blade and the puck on it, in the bottom of the frame, swinging as he does. Screen units: 1/100 of the short side. O(1). */
+function paintOwnStick(ctx: Ctx, vp: Viewport, me: SceneMan, aim: number, puck: boolean): void {
+  const u = Math.min(vp.w, vp.h) / 100, s = me.left ? -1 : 1, swing = me.swing ?? 0;
+  ctx.save();
+  // Turned round the hands, below the frame on his own side.
+  ctx.translate(vp.w / 2 - s * 46 * u, vp.h + (34 + (1 - aim) * 50) * u);
+  if (puck) {
+    // The puck waits for the blade to come back.
+    const x = s * 50 * u, y = -42 * u, r = 7.5 * u;
+    ctx.fillStyle = "rgba(22,52,104,0.35)"; ctx.beginPath(); ctx.ellipse(x, y + 1.5 * u, r * 1.15, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#05070F"; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.42, 0, 0, Math.PI); ctx.ellipse(x, y - 3.4 * u, r, r * 0.42, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2A3146"; ctx.beginPath(); ctx.ellipse(x, y - 3.4 * u, r, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.rotate(-s * swing * OWN_SWING);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const heel: [number, number] = [s * 34 * u, -38 * u], toe: [number, number] = [s * 62 * u, -39 * u];
+  const path = (): void => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(...heel); ctx.lineTo(...toe); };
+  path(); ctx.strokeStyle = PAINT.ink; ctx.lineWidth = 8.4 * u; ctx.stroke();
+  path(); ctx.strokeStyle = WOOD; ctx.lineWidth = 5 * u; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(heel[0] + s * 6 * u, heel[1]); ctx.lineTo(...toe); ctx.strokeStyle = PAINT.board; ctx.stroke();
+  ctx.restore();
+}
+
+/** Lamp down over the table, one pool of light left on the man with the puck. Men are drawn after, at full colour. */
+function paintRing(ctx: Ctx, view: View, scene: Scene): void {
+  const c = projectSpot(view, scene.spot), q = projectSpot(view, { x: scene.spot.x + 4, y: scene.spot.y });
+  const rx = c.s * 4.1, ry = Math.max(3, Math.abs(c.y - q.y) * 1.02);
+  ctx.save();
+  ctx.globalAlpha = scene.hush * (1 - (scene.aim ?? 0));
+  ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(5, c.s * 1.1); ctx.strokeStyle = PAINT.ink; ctx.stroke();
+  ctx.lineWidth = Math.max(2.6, c.s * 0.62); ctx.strokeStyle = PAINT.kick; ctx.stroke();
+  ctx.restore();
+}
+
+function paintHush(ctx: Ctx, view: View, scene: Scene): void {
+  const { vp } = view;
+  const c = view.focal === 0 ? null : projectSpot(view, scene.spot);
+  if (c === null) return;
+  const g = ctx.createRadialGradient(c.x, c.y, c.s * 5, c.x, c.y, Math.max(vp.w, vp.h) * 0.95);
+  g.addColorStop(0, "rgba(9,22,84,0)");
+  g.addColorStop(0.28, `rgba(9,22,84,${0.3 * scene.hush})`);
+  g.addColorStop(1, `rgba(9,22,84,${0.62 * scene.hush})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, vp.w, vp.h);
+}
+function projectSpot(view: View, p: { x: number; y: number }): { x: number; y: number; s: number } {
+  const d = depthOf(view, p.x, p.y);
+  const s = view.focal / Math.max(1, d);
+  const dx = p.x - view.cam.pos.x, dy = p.y - view.cam.pos.y, dz = -view.cam.pos.z;
+  return {
+    x: view.vp.w / 2 + (dx * view.right.x + dy * view.right.y + dz * view.right.z) * s,
+    y: view.vp.h / 2 - (dx * view.up.x + dy * view.up.y + dz * view.up.z) * s,
+    s,
+  };
+}
+
+/** One-shot paint, for posters, the share card and the film room. */
+export function paintScene(ctx: Ctx, cam: Camera, vp: Viewport, scene: Scene): View {
+  const view = makeView(cam, vp);
+  paintTable(ctx, view, scene);
+  paintAction(ctx, view, scene);
+  return view;
+}

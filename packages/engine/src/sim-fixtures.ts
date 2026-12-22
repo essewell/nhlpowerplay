@@ -6,20 +6,20 @@
  * Pure builders: each call returns a fresh RunInput (no shared mutable objects), so tests may
  * mutate what they get. Stateless; safe anywhere.
  */
-import { PENALTY_S, PERIOD_LENGTH_S, SHOT_OPTIONS } from "./constants.ts";
+import { PENALTY_S, PERIOD_LENGTH_S, SHOT_OPTIONS, type KillStyle } from "./constants.ts";
 import type { BaseRateRow, Goalie } from "./likelihood.ts";
 import type {
   Clock, GameType, Penalty, PenaltyKind, PkSkater, PpFormationName, PpSkater, RunInput, Score,
 } from "./sim-types.ts";
 
-export interface FixtureOpts { seed?: number; askEveryTouch?: boolean; formation?: PpFormationName }
+export interface FixtureOpts { seed?: number; askEveryTouch?: boolean; formation?: PpFormationName; kill?: KillStyle }
 
 const DEFAULT_SEED = 12345;
 const REG: GameType = 2;
 const PO: GameType = 3;
 
 /** SYNTHETIC P(goal | unblocked) per distance bucket 0..5 (invented, decreasing with distance). */
-const SYNTH_P_BY_BUCKET = [0.25, 0.18, 0.12, 0.08, 0.05, 0.03] as const;
+const SYNTH_P_BY_BUCKET = [0.195, 0.14, 0.095, 0.063, 0.039, 0.023] as const;
 const SYNTH_ATTEMPTS = 100;
 
 /** SYNTHETIC base-rate rows: every shot data key used by SHOT_OPTIONS x every distance bucket. O(K x B). */
@@ -89,7 +89,8 @@ function build(spec: Spec, o: FixtureOpts): RunInput {
     pp: { skaters: synthPp(spec.pp) },
     pk: { skaters: synthPk(spec.pk), goalie: synthGoalie() },
     rates: synthRates(),
-    settings: { askEveryTouch: o.askEveryTouch ?? false, formation: o.formation ?? spec.formation ?? "umbrella" },
+    settings: { askEveryTouch: o.askEveryTouch ?? false, formation: o.formation ?? spec.formation ?? "umbrella",
+      ...(o.kill !== undefined ? { kill: o.kill } : {}) },
   };
 }
 

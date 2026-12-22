@@ -13,6 +13,10 @@ data-pipeline/data/powerplay.db
 data-pipeline/data/*.log
 data-pipeline/data/run_status.json
 
+# Written by data-sync before every dev and build (source: data-pipeline/data/export)
+apps/web/public/data/
+
 # Playwright
+apps/web/public/data-e2e/
 apps/web/test-results/
 apps/web/playwright-report/

@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { t } from "../lib/copy.ts";
+import { RUN_TIMEOUT_MS, tour } from "./bench.ts";
 import { STATIC_PATHS } from "./support.ts";
 
-/** 44 CSS px (docs/DESIGN.md). Sub-pixel layout can report 43.99, so allow 0.5 px. */
+/** 44 CSS px (docs/DIRECTION.md). Sub-pixel layout can report 43.99, so allow 0.5 px. */
 const MIN = 43.5;
-const INTERACTIVE = "a[href], button, input, select, textarea, summary, [role=button], [role=tab], [role=link]";
+const INTERACTIVE = "a[href], button, input, select, textarea, summary, [role=button], [role=radio], [role=link]";
 
 /**
  * Explicit exception: an inline text link that sits inside running prose (<p>, <li>, <dd>) next to other
@@ -51,10 +52,17 @@ for (const p of ["/", ...STATIC_PATHS]) {
   });
 }
 
-test("touch targets >= 44x44 inside the open menu sheet", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: t("home.menu") }).click();
-  await page.getByRole("dialog").waitFor();
-  const m = await measure(page);
-  expect(m.small, "targets under 44x44").toEqual([]);
+test("touch targets >= 44x44 on /results with nothing played", async ({ page }) => {
+  await page.goto("/results?mode=endless");
+  await page.getByText(t("results.noRun.title")).waitFor();
+  expect((await measure(page)).small, "targets under 44x44").toEqual([]);
+});
+
+test("touch targets >= 44x44 on every screen of a run: the scoreboard, the dock and the tags on the ice", async ({ page }) => {
+  test.setTimeout(RUN_TIMEOUT_MS);
+  await tour(page, async (screen) => {
+    const m = await measure(page);
+    expect(m.count, `${screen}: interactive elements found`).toBeGreaterThan(0);
+    expect.soft(m.small, `${screen}: targets under 44x44`).toEqual([]);
+  });
 });

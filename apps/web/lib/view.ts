@@ -19,6 +19,7 @@ export const STAGE_TEXT: Readonly<Record<string, string>> = {
 
 /** NHL game ids are 10 digits: SSSS (season) TT (type) RR (round) M (matchup) G (game of the series). */
 const NHL_ID_DIGITS = 10;
+const SEASON_DIGITS = 4;
 const PLAYOFF_TYPE_CODE = "03";
 const TYPE_DIGITS_START = 4;
 const TYPE_DIGITS_END = 6;
@@ -54,6 +55,8 @@ export function toScenarioView(sc: Scenario): ScenarioView {
   return {
     id: sc.id,
     teams: { pp: sc.pp.abbrev, pk: sc.pk.abbrev },
+    season: Number(String(sc.game.nhl_game_id).slice(0, SEASON_DIGITS)),
+    home: sc.game.home === sc.pp.abbrev ? "pp" : "pk",
     score: { pp: sc.state.score.pp, pk: sc.state.score.pk },
     period: sc.state.period,
     clockElapsedS: sc.state.clock_elapsed_s,

@@ -139,6 +139,27 @@ class NhlClient:
         return self.get_json(config.STATS_BASE + config.SHIFTS_PATH.format(game_id=game_id))
 
     def games_for_season(self, season: str, game_type: int) -> Any:
-        return self.get_json(
-            config.STATS_BASE + config.GAMES_BY_SEASON_PATH.format(season=season, game_type=game_type)
-        )
+        try:
+            return self.get_json(
+                config.STATS_BASE + config.GAMES_BY_SEASON_PATH.format(season=season, game_type=game_type)
+            )
+        except FetchError:
+            if game_type != config.GAME_TYPE_PLAYOFF:
+                raise
+            return self._playoff_games_from_bracket(season)
+
+    def _playoff_games_from_bracket(self, season: str) -> Any:
+        """The listing's {"data": [{id, gameStateId}]} shape, built series by series. O(G)."""
+        data = [{"id": gid, "gameStateId": config.GAME_STATE_FINAL}
+                for gid in config.PLAYOFF_ROUND_ROBIN_IDS.get(season, ())]
+        carousel = self.get_json(config.WEB_BASE + config.PLAYOFF_CAROUSEL_PATH.format(season=season))
+        for rnd in need(carousel, "rounds"):
+            for series in need(rnd, "series"):
+                path = config.PLAYOFF_SERIES_PATH.format(season=season, letter=need(series, "seriesLetter").lower())
+                for game in need(self.get_json(config.WEB_BASE + path), "games"):
+                    played = need(game, "gameState") in config.PLAYED_GAME_STATES
+                    data.append({"id": need(game, "id"), "gameStateId": config.GAME_STATE_FINAL if played
+                                 else config.GAME_STATE_NOT_PLAYED})
+        if not data:
+            raise SchemaError(f"no playoff games in the {season} bracket")
+        return {"data": data}

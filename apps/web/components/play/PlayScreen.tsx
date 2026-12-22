@@ -1,233 +1,518 @@
 "use client";
 
 /**
- * /play/<mode>: picks the screen from the run's machine state.
- *   loading -> skeleton ("Setting the lines…") | error -> retry | intro -> scenario + start
- *   faceoffCall / zoneEntryCall / breakoutCall / decision -> the call sheets | celebrating -> goal
- *   ended -> /results?mode=<mode>
- * All run logic lives in useRun / RunController (tested); this component only maps state to UI.
- * UI thread only.
+ * A run, start to finish, on one screen: scoreboard, the table, the bench. Nothing here unmounts between the opening
+ * draw and the horn. The run itself lives in the worker (useRun); this component decides what the table shows and when:
+ * a new snapshot is first played out on the ice, and only then becomes the pause the player answers.
+ * Main thread only.
  */
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Skeleton, SkeletonBlock, SkeletonRows } from "../ui/Skeleton.tsx";
-import { StateCard } from "../ui/StateCard.tsx";
-import type { Mode, RunSnapshot } from "../../lib/contracts.ts";
-import { hasCopy, t } from "../../lib/copy.ts";
-import { useRun } from "../../lib/run/use-run.ts";
-import type { RunControlsEx } from "../../lib/run/controller.ts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Call } from "@powerplay/engine/sim-types.ts";
+import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
+import { spotName, t } from "../../lib/copy.ts";
+import { matchupLine, periodWords, situationHeadline } from "../../lib/home-logic.ts";
+import { benchRead, boardFor, FRESH_SETUP, freshSetup, modeCounts, MODES4, type Choice, type Setup } from "../../lib/play/choices.ts";
 import { lastCallIndex, narrate, type Narration } from "../../lib/play/narrate.ts";
+import { carrierOf, playerLabel } from "../../lib/play/options.ts";
+import { formatClock, periodClockLeftS, ppRemainingS } from "../../lib/play/scoreboard.ts";
 import { fillCopy } from "../../lib/play/strings.ts";
-import { Celebration } from "./Celebration.tsx";
-import { FaceoffSheet, MethodSheet } from "./CallSheet.tsx";
-import { DecisionView } from "./DecisionView.tsx";
-import { Intro } from "./Intro.tsx";
-import { OutcomeTicker } from "./OutcomeTicker.tsx";
+import { betterCall, callWords, ptsText, resultsHref } from "../../lib/results-logic.ts";
+import type { RunControlsEx } from "../../lib/run/controller.ts";
+import { useRun } from "../../lib/run/use-run.ts";
+import { sound } from "../../lib/sound/index.ts";
+import { makeView, type Viewport } from "../../lib/stage/camera.ts";
+import { choreograph, stationFor, stillScene, type ChoreoOpts } from "../../lib/stage/choreo.ts";
+import { kitsFor, type Coat } from "../../lib/stage/kits.ts";
+import { GOALIE_X, layoutOf } from "../../lib/stage/layout.ts";
+import { PAINT, type Ctx } from "../../lib/stage/paint.ts";
+import type { StagePlayer } from "../../lib/stage/player.ts";
+import { EMPTY_SCENE, paintScene } from "../../lib/stage/scene.ts";
+import { cameraFor, type Station } from "../../lib/stage/stations.ts";
+import { Button } from "../ui/Button.tsx";
+import { cx, FOCUS_RING } from "../ui/cx.ts";
+import { GradeMark } from "../ui/GradeMark.tsx";
+import { RinkCanvas } from "../ui/RinkCanvas.tsx";
+import { Dock } from "./Dock.tsx";
+import { choiceAt, IceTags } from "./IceTags.tsx";
+import { Stage } from "./Stage.tsx";
 
-/** Marker for "this run was not picked up from a save". */
-const NOT_RESUMED = -1;
-/** How long a run that just ended keeps its last outcome on screen before Results opens. */
-const ENDED_TICKER_MS = 1500;
-/** Results (or anything later) can read the last outcome here: JSON of Narration + { callCount }. */
-export const LAST_OUTCOME_KEY_PREFIX = "powerplay.lastOutcome.";
-const FRAME = "mx-auto flex min-h-dvh w-full max-w-[430px] flex-col gap-4 px-4 pb-6 pt-[18px]";
+const GLIDE_MS = 380;
+/** Seconds left on the power play from which the building gets nervous. */
+const TENSE_S = 15;
+const MINOR_S = 120;
+/** Past calls listed beside the rink. */
+const MADE_SHOWN = 6;
 
-function LoadingScreen() {
-  return (
-    <div className={FRAME}>
-      <Skeleton label={t("pause.loading.scenario")} className="flex flex-col gap-3.5">
-        <SkeletonBlock height={52} radius={14} className="w-full" />
-        <SkeletonBlock height={290} radius={24} className="w-full" />
-        <SkeletonRows count={4} />
-      </Skeleton>
-    </div>
-  );
-}
+const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_min(380px,46vw)] side:grid-rows-[auto_minmax(0,1fr)]";
+const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
+
+/** What just happened, while it plays and until the next call. */
+interface Outcome { call: string; review: CallReview | null; better: string | null; narration: Narration | null; shown: boolean }
+
+const numbersOf = (s: RunSnapshot): ChoreoOpts => ({
+  numberOf: (id) => String(s.scenario.players[id]?.number ?? ""),
+  gloveRight: s.input.pk.goalie.catchesLeft,
+  kits: kitsFor(s.scenario),
+});
+const restingStation = (s: RunSnapshot): Station => {
+  const l = layoutOf(s.state);
+  return stationFor(s.state, l.carrier === null ? l.puck : (l.men.get(l.carrier) ?? l.puck));
+};
+const isWaiting = (s: RunSnapshot): boolean =>
+  s.machineState === "decision" || s.machineState === "faceoffCall" || s.machineState === "zoneEntryCall" || s.machineState === "breakoutCall";
+const orZero = (r: ReturnType<typeof ppRemainingS>): number => (r.ok && r.value !== null ? r.value : 0);
+const ppLeft = (s: RunSnapshot): number => orZero(ppRemainingS(s.state.penalties, s.state.clock, s.input.gameType));
+/** What the power-play clock reads after a call. A goal wipes the penalty off the books; the clock stops where it went in. */
+const ppAfter = (prev: RunSnapshot, s: RunSnapshot): number =>
+  s.state.score.pp > prev.state.score.pp ? Math.max(ppLeft(s), ppLeft(prev) - (periodLeft(prev) - periodLeft(s))) : ppLeft(s);
+const periodLeft = (s: RunSnapshot): number => { const r = periodClockLeftS(s.state.clock, s.input.gameType); return r.ok ? r.value : 0; };
 
 export function PlayScreen({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [loadable, controls] = useRun(mode, null);
-  // Picking up a saved run (the first snapshot is already past the intro) gets the "Picking up…" chip once.
-  const [resumedAt, setResumedAt] = useState<number | null>(null);
-  const first = loadable.status === "ready" ? loadable.value : null;
-  if (resumedAt === null && first !== null) setResumedAt(first.machineState === "intro" ? NOT_RESUMED : first.calls.length);
+  const snap = loadable.status === "ready" ? loadable.value : null;
+  const arrived = useRef<boolean | null>(null);
 
-  const ended = first?.machineState === "ended";
-  // Endless arrived on an already-ended stored run (Results' "Play Endless"): start the next power play
-  // instead of bouncing back to Results. Daily is one attempt per day, so it always goes to Results.
-  const [arrivedEnded, setArrivedEnded] = useState<boolean | null>(null);
-  if (arrivedEnded === null && first !== null) setArrivedEnded(ended);
-  if (!ended && arrivedEnded === true) setArrivedEnded(false);
-  const restarted = useRef(false);
+  // Arriving on a run that is already over: a Daily goes to its result, Endless deals the next power play.
   useEffect(() => {
-    if (!ended) {
-      restarted.current = false;
-      return;
-    }
-    if (mode === "endless" && arrivedEnded === true) {
-      if (!restarted.current) {
-        restarted.current = true;
-        controls.playAgain();
-      }
-      return;
-    }
-    // A run that just ended shows its last outcome for a moment; one that was already over redirects at once.
-    const delay = arrivedEnded === false ? ENDED_TICKER_MS : 0;
-    const timer = window.setTimeout(() => router.replace(`/results?mode=${mode}`), delay);
-    return () => window.clearTimeout(timer);
-  }, [ended, arrivedEnded, mode, router, controls]);
+    if (snap === null) return;
+    if (arrived.current === null) arrived.current = snap.machineState === "ended";
+    if (!arrived.current) return;
+    if (snap.machineState !== "ended") arrived.current = false;
+    else if (mode === "endless") controls.playAgain();
+    else router.replace(resultsHref(mode));
+  }, [snap, mode, controls, router]);
 
-  if (loadable.status === "loading") return <LoadingScreen />;
-
-  if (loadable.status === "error") {
+  if (loadable.status === "error" || snap?.machineState === "error") {
     return (
-      <div className={FRAME}>
-        <StateCard
-          kind="error"
-          size="screen"
-          title={t("pause.error.title")}
-          body={t("pause.error.body")}
-          action={{ label: t("pause.error.cta"), onClick: () => window.location.reload() }}
-        />
-      </div>
+      <Shell>
+        <div role="alert" className="flex flex-col gap-3">
+          <h1 className="type-wide m-0 text-[26px]">{t("pause.error.title")}</h1>
+          <p className="m-0">{t("pause.error.body")}</p>
+          <Button onClick={() => window.location.reload()}>{t("pause.error.cta")}</Button>
+          <Link href="/" className={cx("text-link self-start py-2", FOCUS_RING)}>{t("a11y.backToHome")}</Link>
+        </div>
+      </Shell>
     );
   }
+  if (snap === null) return <Shell busy><p className="type-wide m-0 text-[22px]" role="status">{t("pause.loading.scenario")}</p></Shell>;
+  // One mounted table per power play; Endless remounts it with a new one.
+  return <Bench key={`${snap.scenario.id}:${snap.input.seed}`} mode={mode} snapshot={snap} controls={controls} />;
+}
 
-  if (loadable.status === "empty") {
-    return (
-      <div className={FRAME}>
-        <StateCard
-          kind="empty"
-          size="screen"
-          title={t("home.empty.noDaily.title")}
-          body={t("home.empty.noDaily.body")}
-          action={{ label: t("home.empty.noDaily.cta"), href: "/play/endless" }}
-        />
-      </div>
-    );
-  }
+/** The goalie, alone, waiting for a power play. */
+const paintWaiting = (ctx: Ctx, at: Viewport): void => {
+  paintScene(ctx, cameraFor({ at: "bench" }, at), at, { ...EMPTY_SCENE, men: [], goalie: { x: GOALIE_X, y: 0, turn: 0, gloveRight: true }, puck: null });
+};
 
+/** Before there is a run to show: the empty table and one line. */
+function Shell({ children, busy }: { children: React.ReactNode; busy?: boolean }) {
   return (
-    <ReadyScreen
-      snapshot={loadable.value}
-      mode={mode}
-      controls={controls}
-      resumedAt={resumedAt}
-      showEnded={arrivedEnded === false}
-    />
+    <main className={FRAME} aria-busy={busy}>
+      <div className="min-h-14" />
+      <RinkCanvas paint={paintWaiting} label={fillCopy("bench.stage.aria")} className="h-full min-h-0" />
+      <section className={DOCK}>{children}</section>
+    </main>
   );
 }
 
-const PAUSE_STATES: readonly RunSnapshot["machineState"][] = ["faceoffCall", "zoneEntryCall", "breakoutCall", "decision"];
+function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot; controls: RunControlsEx }) {
+  /** The snapshot on the table. Runs behind `snapshot` while a call plays out. */
+  const [shown, setShown] = useState(snapshot);
+  const [animating, setPlaying] = useState(false);
+  const [boardAt, setBoardAt] = useState(snapshot);
+  const [ppAt, setPpAt] = useState(() => ppLeft(snapshot));
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** Calls made since the page opened, newest first. */
+  const [made, setMade] = useState<readonly Outcome[]>([]);
+  const [setup, setSetup] = useState<Setup>(() => freshSetup(snapshot));
+  const [hot, setHot] = useState<string | null>(null);
+  const [gliding, setGliding] = useState(false);
+  const [replay, setReplay] = useState(false);
+  const [vp, setVp] = useState<Viewport>({ w: 0, h: 0 });
+  const player = useRef<StagePlayer | null>(null);
+  const shownRef = useRef(snapshot);
+  const aiming = useRef(false);
+  const clocks = useRef<{ from: RunSnapshot; to: RunSnapshot; pp: number } | null>(null);
+  const ppClock = useRef<HTMLSpanElement>(null);
+  const periodClock = useRef<HTMLSpanElement>(null);
+  const dock = useRef<HTMLElement>(null);
+  const onResult = useRef<() => void>(() => undefined);
 
-function spotLabel(spot: string): string {
-  const key = `spot.${spot}`;
-  return hasCopy(key) ? t(key) : spot.replaceAll("_", " ");
-}
+  /** From the render that brings a new call, not from the effect that starts it: the old board must not take a tap. */
+  const playing = animating || snapshot.calls.length > shown.calls.length;
+  const station = useMemo<Station>(() => {
+    const rest = restingStation(shown);
+    const l = layoutOf(shown.state);
+    const man = l.carrier === null ? undefined : l.men.get(l.carrier);
+    return setup.mode === "shoot" && shown.state.phase.kind === "decision" && man !== undefined ? { at: "shooter", on: man } : rest;
+  }, [shown, setup.mode]);
+  const view = useMemo(() => (vp.w === 0 ? null : makeView(cameraFor(station, vp), vp)), [station, vp]);
+  const waiting = !playing && isWaiting(shown);
+  const board = useMemo(() => (waiting ? boardFor(shown, setup) : null), [waiting, shown, setup]);
+  const counts = useMemo(() => modeCounts(shown), [shown]);
 
-interface ReadyProps {
-  snapshot: RunSnapshot;
-  mode: Mode;
-  controls: RunControlsEx;
-  resumedAt: number | null;
-  showEnded: boolean;
-}
+  // ---- the table
 
-/**
- * The run is loaded: pick the screen and show what the last call did. The narration is derived from the engine log
- * (events since the latest "call"), so it survives a resumed run and needs no bookkeeping of its own.
- *  - Pause screens get it inline inside the sheet (stays until the next call; no layout shift after mount) plus an
- *    always-mounted sr-only live region that announces it.
- *  - Celebration / ended get the fixed card. After a PP goal the celebration shows it and the faceoff that follows
- *    does not repeat it. UI thread only.
- */
-function ReadyScreen({ snapshot, mode, controls, resumedAt, showEnded }: ReadyProps) {
-  const { state, scenario, machineState, busy } = snapshot;
-  const callCount = snapshot.calls.length;
-  const isPause = PAUSE_STATES.includes(machineState);
-  const narration = useMemo<Narration | null>(() => {
-    if (busy || callCount === 0) return null;
-    if (!isPause && machineState !== "celebrating" && !(machineState === "ended" && showEnded)) return null;
-    const from = lastCallIndex(state.log);
-    if (from < 0) return null;
-    const n = narrate(state.log, from, {
-      players: scenario.players,
-      teams: scenario.teams,
-      spotName: spotLabel,
-      carrierId: state.carrier.kind === "pp" ? state.carrier.id : null,
+  const hooks = useMemo(() => ({
+    cue: (cue: Parameters<ReturnType<typeof sound>["play"]>[0], o: Parameters<ReturnType<typeof sound>["play"]>[1]): void => {
+      const s = sound();
+      if (cue === "hush" || cue === "unhush") s.hush(cue === "hush");
+      s.play(cue, o);
+    },
+    progress: (k: number): void => {
+      const c = clocks.current;
+      if (c === null) return;
+      const mix = (from: number, to: number): string => formatClock(Math.ceil(from + (to - from) * k));
+      if (ppClock.current !== null) ppClock.current.textContent = mix(ppLeft(c.from), c.pp);
+      if (periodClock.current !== null && c.from.state.clock.period === c.to.state.clock.period) periodClock.current.textContent = mix(periodLeft(c.from), periodLeft(c.to));
+    },
+    result: (): void => onResult.current(),
+    replay: setReplay,
+    resized: setVp,
+  }), []);
+
+  const onReady = useCallback((p: StagePlayer | null, size: Viewport): void => {
+    player.current = p;
+    if (p === null) return;
+    setVp(size);
+    const s = shownRef.current;
+    p.hold(stillScene(s.state, numbersOf(s), s.machineState === "intro" ? 0 : 1), s.machineState === "intro" ? { at: "bench" } : restingStation(s), s.state.carrier.kind === "pp" ? s.state.carrier.id : null);
+  }, []);
+
+  /** Rest on a pause. */
+  const settle = useCallback((s: RunSnapshot): void => {
+    shownRef.current = s;
+    setShown(s);
+    setBoardAt(s);
+    setPpAt(ppLeft(s));
+    setSetup(freshSetup(s));
+    setPlaying(false);
+    aiming.current = false;
+    player.current?.hold(stillScene(s.state, numbersOf(s), s.machineState === "intro" || s.machineState === "ended" ? 0 : 1), restingStation(s), s.state.carrier.kind === "pp" ? s.state.carrier.id : null, 1);
+  }, []);
+
+  // A snapshot with one more call in it is played out first; anything else is just shown. Before paint, so the last
+  // call's report never flashes over the new one.
+  useLayoutEffect(() => {
+    const prev = shownRef.current;
+    if (snapshot === prev) return;
+    if (snapshot.calls.length <= prev.calls.length || snapshot.busy) {
+      if (snapshot.machineState !== prev.machineState) settle(snapshot);
+      return;
+    }
+    const call = snapshot.calls[snapshot.calls.length - 1];
+    const events = snapshot.state.log.slice(prev.state.log.length);
+    const p = player.current;
+    if (call === undefined || p === null) { settle(snapshot); return; }
+    const from = lastCallIndex(snapshot.state.log);
+    const ctx = { players: snapshot.scenario.players, teams: snapshot.scenario.teams, spotName: (s: string) => t(`spot.${s}` as "spot.slot"), carrierId: snapshot.state.carrier.kind === "pp" ? snapshot.state.carrier.id : null };
+    const review = snapshot.review;
+    const better = review === null ? null : betterCall(review);
+    const plain = { players: snapshot.scenario.players, goalie: snapshot.input.pk.goalie, detail: true };
+    shownRef.current = snapshot;
+    const pp = ppAfter(prev, snapshot);
+    clocks.current = { from: prev, to: snapshot, pp };
+    onResult.current = () => { setOutcome((o) => (o === null ? o : { ...o, shown: true })); setBoardAt(snapshot); setPpAt(pp); };
+    setPlaying(true);
+    setHot(null);
+    const next: Outcome = {
+      call: callWords(call, { ...plain, detail: false }), review, shown: false,
+      better: better === null || review === null ? null : fillCopy("bench.better", { call: callWords(better, { ...plain, detail: true, unlike: call }), pts: ptsText(review.lossPts) }),
+      narration: from < 0 ? null : narrate(snapshot.state.log, from, ctx),
+    };
+    setOutcome(next);
+    const s = sound();
+    if (review !== null) s.play(`grade${review.grade.charAt(0).toUpperCase()}${review.grade.slice(1)}` as "gradeBest", { delayS: 0.12 });
+    void p.play(choreograph(prev.state, snapshot.state, events, { ...numbersOf(snapshot), aiming: aiming.current })).then(() => {
+      if (player.current !== p) return;
+      clocks.current = null;
+      setMade((m) => [next, ...m]);
+      setReplay(false);
+      if (snapshot.machineState === "ended") { setShown(snapshot); setBoardAt(snapshot); setPpAt(pp); setPlaying(false); }
+      else settle(snapshot);
+      dock.current?.focus({ preventScroll: true });
     });
-    return isPause && n.tone === "goal" ? null : n;
-  }, [busy, callCount, isPause, machineState, showEnded, state.log, state.carrier, scenario.players, scenario.teams]);
+  }, [snapshot, settle, controls]);
 
-  const ended = machineState === "ended";
+  // A run saved in the middle of a celebration goes straight on to its faceoff.
   useEffect(() => {
-    if (!ended || narration === null) return;
-    try {
-      window.sessionStorage.setItem(`${LAST_OUTCOME_KEY_PREFIX}${mode}`, JSON.stringify({ ...narration, callCount }));
-    } catch (e) {
-      console.warn("PowerPlay: could not store the last outcome", e);
-    }
-  }, [ended, narration, mode, callCount]);
+    if (snapshot.machineState === "celebrating" && !playing && shownRef.current === snapshot) controls.continue();
+  }, [snapshot, playing, controls]);
 
-  const outcomeKey = `${callCount}:${machineState}`;
-  const ticker = isPause ? <OutcomeTicker inline narration={narration} outcomeKey={outcomeKey} /> : null;
-  const spoken = isPause && narration !== null ? narration.lines.map((l) => l.text).join(". ") : "";
-  const callKey = callCount;
+  // Picking a mode moves the camera; picking Shoot goes down the shooter's line.
+  const stationKey = JSON.stringify(station);
+  useEffect(() => {
+    if (playing || !isWaiting(shownRef.current)) return;
+    const want = station.at === "shooter";
+    if (want === aiming.current) return;
+    aiming.current = want;
+    player.current?.go(station, GLIDE_MS);
+    setGliding(true);
+    const timer = window.setTimeout(() => setGliding(false), GLIDE_MS);
+    return () => { window.clearTimeout(timer); setGliding(false); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stationKey is `station` by value
+  }, [stationKey, playing]);
 
-  const screen = (() => {
-    switch (machineState) {
-      case "intro":
-        return <Intro snapshot={snapshot} mode={mode} onStart={controls.start} onFormation={controls.setFormation} />;
-      case "faceoffCall":
-        return <FaceoffSheet key={callKey} snapshot={snapshot} onCall={controls.call} ticker={ticker} />;
-      case "zoneEntryCall":
-        return <MethodSheet key={callKey} kind="entry" snapshot={snapshot} onCall={controls.call} ticker={ticker} />;
-      case "breakoutCall":
-        return <MethodSheet key={callKey} kind="breakout" snapshot={snapshot} onCall={controls.call} ticker={ticker} />;
-      case "decision":
-        return (
-          <DecisionView
-            key={callKey}
-            snapshot={snapshot}
-            resumed={resumedAt === callKey && callKey > 0}
-            onCall={controls.call}
-            ticker={ticker}
-          />
-        );
-      case "celebrating":
-        return <Celebration snapshot={snapshot} onContinue={controls.continue} />;
-      case "ended":
-        return (
-          <div className={FRAME}>
-            <Skeleton label={fillCopy("play.ended")} className="flex flex-col gap-3.5">
-              <SkeletonRows count={3} />
-            </Skeleton>
-          </div>
-        );
-      case "error":
-        return (
-          <div className={FRAME}>
-            <StateCard
-              kind="error"
-              size="screen"
-              title={t("pause.error.title")}
-              body={t("pause.error.body")}
-              action={{ label: t("pause.error.cta"), onClick: () => window.location.reload() }}
-            />
-          </div>
-        );
-    }
-  })();
+  // The man you pick for the draw is the man in the circle.
+  const taker = shown.state.phase.kind === "faceoff" && board !== null ? (board.choices[0]?.call.type === "faceoff" ? board.choices[0].call.takerId : undefined) : undefined;
+  useEffect(() => {
+    if (taker === undefined || playing) return;
+    const s = shownRef.current;
+    player.current?.hold(stillScene(s.state, numbersOf(s), 1, taker), restingStation(s), null, 1);
+  }, [taker, playing]);
+
+  // ---- calling
+
+  const pick = useCallback((c: Choice): void => {
+    if (snapshot.busy || playing) return;
+    sound().play("tap");
+    setHot(c.key);
+    controls.call(c.call satisfies Call);
+  }, [controls, playing, snapshot.busy]);
+
+  const onTap = (x: number, y: number): void => {
+    if (playing) { player.current?.skip(); return; }
+    if (board === null || view === null || gliding) return;
+    const c = choiceAt(board.choices, view, x, y);
+    if (c !== null) pick(c);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (playing) {
+        if (e.key === " " || e.key === "Enter" || e.key === "Escape") { e.preventDefault(); player.current?.skip(); }
+        return;
+      }
+      if (board === null) return;
+      if (e.repeat) return;
+      const n = Number(e.key);
+      const c = Number.isInteger(n) && n >= 1 ? board.choices[n - 1] : undefined;
+      if (c !== undefined) { e.preventDefault(); pick(c); return; }
+      if (board.kind !== "decision") return;
+      const m = e.key === "Escape" ? "pass" : MODES4.find((x) => ({ pass: "p", skate: "k", shoot: "s", set_play: "t" })[x] === e.key.toLowerCase());
+      if (m !== undefined && counts[m] > 0) { e.preventDefault(); setSetup({ ...FRESH_SETUP, mode: m }); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [board, counts, pick, playing]);
+
+  // ---- the building
+
+  const left = ppAt;
+  const live = snapshot.machineState !== "intro" && snapshot.machineState !== "ended";
+  useEffect(() => {
+    const s = sound();
+    if (!live) { s.crowd(0.25, "calm"); s.tension(0); s.hush(false); return; }
+    const tight = Math.max(0, 1 - left / TENSE_S);
+    s.crowd(0.4 + 0.6 * (1 - Math.min(1, left / MINOR_S)), left <= TENSE_S ? "tense" : "calm");
+    s.tension(left > 0 ? tight : 0);
+  }, [live, left]);
+  useEffect(() => {
+    const onVisibility = (): void => { if (document.hidden) sound().suspend(); else sound().resume(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { document.removeEventListener("visibilitychange", onVisibility); sound().hush(false); sound().tension(0); sound().crowd(0); };
+  }, []);
+
+  const start = (): void => { sound().unlock(); controls.start(); dock.current?.focus({ preventScroll: true }); };
+  const intro = shown.machineState === "intro";
+  const ended = shown.machineState === "ended" && !playing;
+  const resumed = outcome === null && !intro && !ended && shown.calls.length > 0;
+  const goal = outcome?.shown === true && outcome.narration?.tone === "goal" && !replay && (playing || ended);
+  const scorer = goal ? lastScorer(snapshot) : null;
+  const carrier = carrierOf(shown);
+  const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
+    : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
 
   return (
-    <>
-      <div className="sr-only" role="status" aria-live="polite">
-        {spoken}
-      </div>
-      {isPause ? null : (
-        <OutcomeTicker narration={narration} outcomeKey={outcomeKey} persist={machineState === "celebrating" || ended} />
+    <main className={FRAME} onPointerDown={() => sound().unlock()}>
+      <h1 className="sr-only">{situationHeadline(shown.scenario)}</h1>
+      <Scoreboard at={boardAt} pp={ppAt} ppRef={ppClock} periodRef={periodClock} />
+      <Stage onReady={onReady} hooks={hooks} onTap={onTap} className={cx("min-h-0", playing && "cursor-pointer")}>
+        {board !== null && view !== null && !gliding && !snapshot.busy ? (
+          <IceTags choices={board.choices} view={view} hot={hot} disabled={false} onPick={pick} onHot={setHot} />
+        ) : null}
+        {playing && outcome !== null && !goal ? <Stamp outcome={outcome} /> : null}
+        {goal ? (
+          <div className={cx("pointer-events-none absolute inset-x-0 flex flex-col items-center gap-3", ended ? "bottom-4" : "top-[34%] -translate-y-1/2")}>
+            <p className={cx("goal-word m-0", ended ? "text-[72px] side:text-[min(8vw,104px)]" : "text-[clamp(84px,26vw,220px)] side:text-[min(17vw,220px)]")}>{fillCopy("bench.goal")}</p>
+            {scorer === null ? null : <p className="plate m-0 px-4 py-1.5 text-[19px] font-bold">{fillCopy("bench.goal.by", { name: scorer })}</p>}
+          </div>
+        ) : null}
+        {replay ? <p className="plate-deep pointer-events-none absolute left-3 top-3 m-0 px-3 py-1 font-bold">{fillCopy("bench.replay")}</p> : null}
+        {!playing && !intro && !ended && outcome !== null ? <Last outcome={outcome} /> : null}
+      </Stage>
+      <section ref={dock} tabIndex={-1} aria-label={fillCopy("play.sheet.aria")} aria-busy={playing || snapshot.busy} className={cx(DOCK, "outline-none")}>
+        {intro ? <Intro snapshot={shown} onStart={start} />
+          : ended ? <Ending snapshot={shown} outcome={outcome} mode={mode} />
+            : board !== null ? (
+              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed ? t("pause.resume.banner") : benchRead(shown)} hot={hot} disabled={snapshot.busy}
+                onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }}>
+                <Made calls={made} />
+              </Dock>
+            ) : outcome !== null ? <Report outcome={outcome} onSkip={() => player.current?.skip()} /> : null}
+      </section>
+      <div className="sr-only" role="status" aria-live="polite">{spoken(outcome, board !== null ? `${title}. ${benchRead(shown)}` : "")}</div>
+    </main>
+  );
+}
+
+function lastScorer(s: RunSnapshot): string | null {
+  for (let i = s.state.log.length - 1; i >= 0; i--) {
+    const e = s.state.log[i];
+    if (e?.kind === "goal") return typeof e.detail?.["shooterId"] === "number" ? playerLabel(s, e.detail["shooterId"]).lastName : null;
+  }
+  return null;
+}
+
+function spoken(o: Outcome | null, next: string): string {
+  if (o === null) return next;
+  if (!o.shown) return "";
+  const grade = o.review === null ? "" : `${t(`grade.${o.review.grade}`)}. `;
+  return `${grade}${o.better === null ? "" : `${o.better} `}${(o.narration?.lines ?? []).map((l) => `${l.text}.`).join(" ")} ${next}`.trim();
+}
+
+/** Which sweater goes with which name. The narrowest phones have no room for it beside the clocks. */
+function Sweater({ coat }: { coat: Coat }) {
+  return (
+    <svg width="20" height="17" viewBox="0 0 20 17" className="mr-1.5 hidden align-[-2px] min-[380px]:inline-block" aria-hidden="true" stroke={PAINT.board} strokeLinejoin="round">
+      <path d="M6 1h8l5 4.500-2.500 4-2-1.200V16h-9V8.300l-2 1.200L1 5.500z" fill={coat.base} strokeWidth="1.400" />
+      <path d="M5.500 12.500h9" stroke={coat.trim} strokeWidth="2.600" />
+    </svg>
+  );
+}
+
+/** Teams and score, the power-play clock, the game clock. The clocks run while a call plays out (written by the stage). */
+function Scoreboard({ at, pp, ppRef, periodRef }: { at: RunSnapshot; pp: number; ppRef: React.RefObject<HTMLSpanElement | null>; periodRef: React.RefObject<HTMLSpanElement | null> }) {
+  const { teams } = at.scenario;
+  const kits = kitsFor(at.scenario);
+  const { score, clock } = at.state;
+  const [muted, setMuted] = useState(false);
+  // Read after mount: the server has no idea.
+  useEffect(() => { const id = window.setTimeout(() => setMuted(sound().muted), 0); return () => window.clearTimeout(id); }, []);
+  const label = fillCopy(muted ? "bench.unmute" : "bench.mute");
+  return (
+    <header className="flex min-h-14 items-center gap-2 border-b-2 border-ink bg-room-deep pl-1 pr-1 pt-[env(safe-area-inset-top)]">
+      <Link href="/" aria-label={fillCopy("bench.leave")} className={cx("flex size-touch shrink-0 items-center justify-center rounded-part", FOCUS_RING)}>
+        <svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg>
+      </Link>
+      <p className="tnum m-0 flex min-w-0 grow flex-wrap items-baseline gap-x-3 text-[17px] font-bold leading-tight">
+        <span className="whitespace-nowrap text-kick"><Sweater coat={kits.you} />{teams.pp} {score.pp}</span>
+        <span className="whitespace-nowrap"><Sweater coat={kits.kill} />{teams.pk} {score.pk}</span>
+      </p>
+      <p className={cx("m-0 flex shrink-0 items-baseline gap-2 rounded-part px-2", pp <= TENSE_S && pp > 0 && "bg-kick text-ink")}>
+        <span ref={ppRef} role="timer" className="type-wide tnum text-[30px]" aria-label={fillCopy("bench.clock.pp.aria", { clock: formatClock(pp) })}>{formatClock(pp)}</span>
+        <span className="hidden text-[14px] font-medium lg:inline" aria-hidden="true">{fillCopy("bench.clock.pp")}</span>
+      </p>
+      <p className="tnum m-0 grow whitespace-nowrap text-right text-[14px] font-medium leading-tight text-ice-shade">
+        <span ref={periodRef}>{formatClock(periodLeft(at))}</span>
+        <span className="block">{periodWords(clock.period)}</span>
+      </p>
+      <button type="button" aria-label={label} aria-pressed={muted} onClick={() => { const next = !muted; setMuted(next); sound().setMuted(next); }} className={cx("flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-part", FOCUS_RING)}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 9.5h3.5L12 5.5v13l-4.500-4H4z" fill="currentColor" />
+          {muted ? <path d="M16 9.500l5 5M21 9.500l-5 5" /> : <path d="M15.500 9a4 4 0 0 1 0 6M18.300 6.500a8 8 0 0 1 0 11" />}
+        </svg>
+      </button>
+    </header>
+  );
+}
+
+/** The grade, on the ice, while the puck is still moving. */
+function Stamp({ outcome: o }: { outcome: Outcome }) {
+  if (o.review === null) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+      <div className="plate-deep stamp px-4 py-2 text-[19px]"><GradeMark grade={o.review.grade} size={28} /></div>
+    </div>
+  );
+}
+
+/** The last call, in one line at the edge of the ice, until the next one. */
+function Last({ outcome: o }: { outcome: Outcome }) {
+  const line = o.narration?.lines[o.narration.lines.length - 1]?.text;
+  if (line === undefined) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-start" data-testid="last-call">
+      <p className="plate-deep m-0 flex max-w-full items-center gap-2 px-2.5 py-1 text-[14px] font-semibold leading-snug">
+        {o.review === null ? null : <GradeMark grade={o.review.grade} size={18} showWord={false} />}
+        <span className="truncate">{line}</span>
+      </p>
+    </div>
+  );
+}
+
+/** Beside the rink there is room for the calls so far. */
+function Made({ calls }: { calls: readonly Outcome[] }) {
+  if (calls.length === 0) return null;
+  return (
+    <div className="mt-4 hidden min-h-0 overflow-hidden border-t-2 border-ink pt-4 lg:block">
+      <h3 className="m-0 mb-2 text-[13px] font-medium text-steel">{fillCopy("bench.made")}</h3>
+      <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {calls.slice(0, MADE_SHOWN).map((o, i) => (
+          <li key={calls.length - i} className="grid grid-cols-[22px_1fr] gap-x-2 leading-snug">
+            {o.review === null ? <span /> : <GradeMark grade={o.review.grade} size={20} showWord={false} />}
+            <span className="min-w-0"><span className="block truncate font-semibold">{o.call}</span><span className="line-clamp-2 text-[14px] text-ice-shade">{o.narration?.lines.map((l) => l.text).join(". ")}</span></span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const TONE = { good: "text-board", bad: "text-board", neutral: "text-board", goal: "text-kick", against: "text-board" } as const;
+
+/** The dock while a call plays: what you called, how good it was, then what came of it. */
+function Report({ outcome: o, onSkip }: { outcome: Outcome; onSkip?: () => void }) {
+  return (
+    <div className="flex h-full flex-col gap-3">
+      <p className="type-wide m-0 text-[24px] leading-tight">{o.call}</p>
+      {o.review === null ? null : (
+        <div className="flex flex-col gap-1">
+          {onSkip === undefined ? <GradeMark grade={o.review.grade} size={26} className="text-[18px]" /> : null}
+          {o.better === null ? null : <p className="m-0 leading-snug text-ice-shade">{o.better}</p>}
+        </div>
       )}
-      {screen}
-    </>
+      {o.shown && o.narration !== null ? (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {o.narration.lines.map((l, i) => <li key={i} className={cx("text-[17px] font-semibold leading-snug", TONE[l.tone])}>{l.text}</li>)}
+        </ul>
+      ) : null}
+      {onSkip === undefined ? null : (
+        <button type="button" onClick={onSkip} className={cx("pick mt-auto max-w-28 grow-0", FOCUS_RING)}>{fillCopy("bench.skip")}</button>
+      )}
+    </div>
+  );
+}
+
+function Intro({ snapshot, onStart }: { snapshot: RunSnapshot; onStart: () => void }) {
+  const { scenario } = snapshot;
+  const unit = snapshot.state.ppSpots.map((s) => playerLabel(snapshot, s.id).lastName);
+  return (
+    <div className="flex h-full flex-col gap-3">
+      <p className="type-wide m-0 text-[26px] leading-[1.05] lg:text-[32px]">{situationHeadline(scenario)}</p>
+      <p className="m-0 text-[16px] leading-snug">{matchupLine(scenario)}</p>
+      <p className="m-0 text-[15px] leading-snug text-ice-shade">{fillCopy("bench.how")}</p>
+      <p className="m-0 hidden text-[15px] leading-snug text-ice-shade lg:block">{fillCopy("bench.how.grade")}</p>
+      {unit.length === 0 ? null : <p className="m-0 text-[15px] leading-snug"><span className="font-bold">{fillCopy("bench.unit")}:</span> {unit.join(", ")}</p>}
+      <div className="mt-auto pt-1"><Button onClick={onStart}>{fillCopy("bench.start")}</Button></div>
+    </div>
+  );
+}
+
+function Ending({ snapshot, outcome, mode }: { snapshot: RunSnapshot; outcome: Outcome | null; mode: Mode }) {
+  const gained = snapshot.state.score.pp - snapshot.scenario.score.pp, lost = snapshot.state.score.pk - snapshot.scenario.score.pk;
+  const phase = snapshot.state.phase;
+  const reason = phase.kind === "ended" ? phase.reason : null;
+  const line = lost > 0 ? t("pause.end.shortie") : gained > 0 ? t("pause.end.goal") : reason === "cleared_out" ? t("pause.end.cleared") : t("pause.end.expired");
+  return (
+    <div className="flex h-full flex-col gap-3">
+      {outcome === null ? <p className="type-wide m-0 text-[24px]">{fillCopy("bench.over")}</p> : <Report outcome={outcome} />}
+      <p className="m-0 text-[17px] font-semibold leading-snug">{line}</p>
+      <div className="mt-auto"><Button href={resultsHref(mode)}>{fillCopy("bench.results")}</Button></div>
+    </div>
   );
 }

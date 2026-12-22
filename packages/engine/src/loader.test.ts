@@ -9,7 +9,7 @@ import { absS } from "./clock.ts";
 import { FACEOFF, PENALTY_S, PP_FORMATIONS } from "./constants.ts";
 import { spotPos } from "./formation.ts";
 import {
-  indexAllRatings, indexRatings, leagueOnNetShare, loadScenario, seasonScope, type Loaded, type RatingFlag,
+  indexAllRatings, roleFit, indexRatings, leagueOnNetShare, loadScenario, seasonScope, type Loaded, type RatingFlag,
   type RatingTables,
 } from "./loader.ts";
 import type { Result } from "./result.ts";
@@ -119,7 +119,8 @@ test("loadScenario: happy path 5v4 (pre-extension export) loads and the engine a
   const now = val(absS({ period: 2, elapsedS: 300 }, 3));
   assert.deepEqual(l.input.penalties, [{ id: 1, side: "pk", kind: "minor", expiresAtS: now + 120, durationS: PENALTY_S.minor }]);
   assert.equal(l.input.goaliePulled, false);
-  assert.deepEqual(l.input.pp.skaters.map((s) => s.id), [900001, 900002, 900003, 900004, 900005]);
+  // Best passer first (1.25), then league average by number, the 0.95 passer last.
+  assert.deepEqual(l.input.pp.skaters.map((s) => s.id), [900001, 900003, 900004, 900005, 900002]);
   assert.deepEqual(l.input.pk.skaters.map((s) => s.id), [900201, 900202, 900203, 900204]);
   assert.equal(l.input.seed, 4242);
   assert.equal(l.input.scenarioId, "synthetic-5v4");
@@ -132,6 +133,16 @@ test("loadScenario: happy path 5v4 (pre-extension export) loads and the engine a
   assert.deepEqual(skaterOf(l, 900001).pos, spotPos(spots[0]));
   assert.equal(skaterOf(l, 900001).name, "Synth P900001");
   val(initRun(l.input));
+});
+
+test("roleFit: defencemen run the point, close-in shooters stand in front, long shooters work the flank", () => {
+  const top = (r: Record<string, number>): string | undefined => Object.entries(r).sort((a, b) => b[1] - a[1])[0]?.[0];
+  assert.equal(top(roleFit("D", 1, 1)), "point");
+  assert.equal(top(roleFit("L", 0.9, 1, 0.4)), "net");
+  assert.equal(top(roleFit("L", 1, 1.2, -0.2)), "flank");
+  assert.equal(top(roleFit("C", 1.3, 1)), "flank");
+  assert.ok(roleFit("C", 1, 1).bumper > roleFit("L", 1, 1).bumper);
+  for (const pos of ["C", "L", "R", "D", "?"]) for (const v of Object.values(roleFit(pos, 0.5, 2, 1))) assert.ok(Number.isFinite(v));
 });
 
 test("loadScenario: ratings — season row, low-sample fallback, season-missing fallback", () => {

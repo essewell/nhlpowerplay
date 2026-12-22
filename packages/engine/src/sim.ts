@@ -23,29 +23,38 @@
  * starting-strength skaters in input order start on the ice. When PP strength drops (goalie back in, regular-season OT) the non-carrier skaters latest in input
  * order leave; when it rises, the earliest absent skaters join on free formation spots. PK skater
  * identities only matter for faceoffs, which use the best PK taker in input.pk.skaters.
+ *
+ * Tempo: every pause knows how the carrier got the puck (RunState.arrival). Right after a pass the box and
+ * the goalie are late; after a skate, draw, set-up or regroup they are set. All odds come from tempo.ts.
+ * The exact grader (grader.ts) mirrors the failure chains below; change both together
+ * (grader.mc.test.ts compares them by Monte Carlo).
  */
 import {
   absS, clockAt, endPeriod, expireUpTo, maxPpStrength, nextBoundaryS, periodLengthS, ppActive, ppEndS, releaseOnGoal,
   strengthOf,
 } from "./clock.ts";
 import {
-  BASE_SKATERS, BREAKOUT, CLEAR_REENTRY_MIN_S, ENTRY, FACEOFF, FACEOFF_DOTS, MAX_AUTO_STEPS_PER_CALL, MAX_CALLS_PER_RUN,
+  BASE_SKATERS, BREAKOUT, CLEAR_REENTRY_MIN_S, FACEOFF, FACEOFF_DOTS, KILL, MAX_AUTO_STEPS_PER_CALL, MAX_CALLS_PER_RUN,
   NET, OPENING_FACEOFF_LEFT_P, OZ_BOUNDS, OZ_SPOTS, PK, PP_FORMATIONS, PROB_QUANTUM, RECOVERY,
-  REGULATION_PERIODS, SET_PLAYS, SET_PLAY_MAX_SPOT_DIST_FT, SHOT_OPTIONS, SKATE_SPEED_FPS, TIME,
-  type SetPlayId, type ShotOption, type SpotName,
+  REGULATION_PERIODS, SET_PLAYS, SHOT_OPTIONS, SKATE_MAX_FT, SKATE_SPEED_FPS, TEMPO, TIME,
+  type KillStyle, type SetPlayId, type ShotOption, type SpotName,
 } from "./constants.ts";
 import {
-  formationSpots, isSkaterCount, moveCarrierTo, nearestPp, pkPositions, placePp, placePpPinned, spotPos,
+  fitOf, formationSpots, isSkaterCount, moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos,
   type FormationSide, type PpSpot,
 } from "./formation.ts";
 import {
-  baseRate, dist, distanceBucket, passLikelihood, shotLikelihood, skateLikelihood, validPos, zoneFor,
-  type Corner, type Defender, type ShotLikelihood, type Skater, type Vec2,
+  baseRate, dist, distanceBucket, validPos, type Corner, type Skater, type Vec2,
 } from "./likelihood.ts";
 import { prngNext } from "./modes.ts";
 import { err, ok, type Result } from "./result.ts";
+import {
+  entryOdds, drawTakers, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver,
+  setPlayTarget, shotOdds, shotSplit, skateOdds, type PricedShot,
+  shotSeconds,
+} from "./tempo.ts";
 import type {
-  BreakoutMethod, Call, CallOption, EndDetail, EndReason, EntryLane, EntryMethod, FaceoffDot, FaceoffTarget, GameType,
+  Arrival, BreakoutMethod, Call, CallOption, EndDetail, EndReason, EntryLane, EntryMethod, FaceoffDot, FaceoffTarget, GameType,
   PpFormationName, RunEvent, RunInput, RunState,
 } from "./sim-types.ts";
 
@@ -74,14 +83,8 @@ const isFormation = (s: unknown): s is PpFormationName => typeof s === "string" 
 const isBreakout = (s: unknown): s is BreakoutMethod => BREAKOUT_METHODS.some((c) => c === s);
 const isProb = (p: number): boolean => Number.isFinite(p) && p >= 0 && p <= 1;
 const posMult = (m: number): boolean => Number.isFinite(m) && m > 0;
-const sigmoid = (z: number): number => 1 / (1 + Math.exp(-z));
-const logit = (p: number): number => Math.log(p / (1 - p));
 const midpoint = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const copyVec = (v: Vec2): Vec2 => ({ x: v.x, y: v.y });
-
-/** O(1). The PK shades toward the PP's last strong side (ASSUMPTION, see ENTRY.LANE_LOGIT). */
-const laneKind = (lane: EntryLane, side: FormationSide): "weak" | "middle" | "strong" =>
-  lane === "middle" ? "middle" : lane === side ? "strong" : "weak";
 
 /**
  * O(1). Where a successful entry lands (ASSUMPTION — tune). `carrier` is the spot the puck carrier
@@ -90,7 +93,7 @@ const laneKind = (lane: EntryLane, side: FormationSide): "weak" | "middle" | "st
  * that side's half wall (middle: circle top on the overload side). dump: PP recovery low on that side
  * (goal line; middle: net front).
  */
-function entryLanding(method: EntryMethod, lane: EntryLane, side: FormationSide): { carrier: SpotName; trailer: SpotName | null } {
+export function entryLanding(method: EntryMethod, lane: EntryLane, side: FormationSide): { carrier: SpotName; trailer: SpotName | null } {
   switch (method) {
     case "carry":
       return { carrier: lane === "left" ? "half_wall_left" : lane === "right" ? "half_wall_right" : "point_middle", trailer: null };
@@ -163,6 +166,9 @@ function validateStatic(input: RunInput): Result<GameType> {
   if (!isObj(st) || typeof st.askEveryTouch !== "boolean") return err("invalid settings");
   if (typeof st.formation !== "string" || !FORMATION_NAMES.includes(st.formation)) {
     return err(`unknown formation ${String(st.formation)}`);
+  }
+  if (st.kill !== undefined && !(typeof st.kill === "string" && Object.hasOwn(KILL, st.kill))) {
+    return err(`unknown kill style ${String(st.kill)}`);
   }
   const pp: unknown = input.pp, pk: unknown = input.pk;
   if (!isObj(pp) || !Array.isArray(pp.skaters) || !isObj(pk) || !Array.isArray(pk.skaters)) return err("missing rosters");
@@ -299,6 +305,14 @@ function validateState(s: unknown): Result<RunState> {
   if (s.formationSide !== undefined && s.formationSide !== "left" && s.formationSide !== "right") {
     return err("invalid run state: formationSide");
   }
+  // Same for the tempo fields: absent = the kill and the goalie are set.
+  const a = s.arrival, g = s.goalie;
+  if (a !== undefined && a !== null && !(isObj(a) && isVec(a.from) && (a.how === "pass" || a.how === "rebound"))) {
+    return err("invalid run state: arrival");
+  }
+  if (g !== undefined && !(isObj(g) && Number.isFinite(g.y) && typeof g.late === "number" && g.late >= 0 && g.late <= 1)) {
+    return err("invalid run state: goalie");
+  }
   return ok(s as unknown as RunState);
 }
 
@@ -308,6 +322,7 @@ function validateState(s: unknown): Result<RunState> {
 interface Sim {
   input: RunInput;
   gt: GameType;
+  kill: KillStyle;
   s: RunState;
   abs: number;           // absolute second of s.clock
   ci: number | null;     // callIndex attributed to logged events (null = auto-played)
@@ -325,6 +340,8 @@ function cloneState(s: RunState): RunState {
     carrier: { ...s.carrier },
     ppSpots: s.ppSpots.map((p) => ({ ...p })),
     pkPos: s.pkPos.map(copyVec),
+    arrival: s.arrival === null ? null : { ...s.arrival, from: copyVec(s.arrival.from) },
+    goalie: { ...s.goalie },
     log: [...s.log], // events are never mutated after they are pushed
   };
 }
@@ -341,16 +358,18 @@ function nextQuantum(m: Sim): { q: number; u: number } {
   return { q: Math.floor((u32 * PROB_QUANTUM) / UINT32_RANGE), u: u32 / UINT32_RANGE };
 }
 
-/** O(1). Bernoulli(p) compared as integers; logged with p and u. */
-function draw(m: Sim, name: string, p: number, detail: Record<string, string | number | boolean> = {}): boolean {
+type Detail = Record<string, string | number | boolean>;
+
+/** O(1). Bernoulli(p) compared as integers; logged with p and u. `detail` may depend on the outcome (who got the puck). */
+function draw(m: Sim, name: string, p: number, detail: Detail | ((hit: boolean) => Detail) = {}): boolean {
   const { q, u } = nextQuantum(m);
   const hit = q < Math.round(p * PROB_QUANTUM);
-  log(m, `draw:${name}`, { p, u, detail: { ...detail, hit } });
+  log(m, `draw:${name}`, { p, u, detail: { ...(typeof detail === "function" ? detail(hit) : detail), hit } });
   return hit;
 }
 
 /** O(C). One draw partitioned by cumulative cut points; returns the outcome index 0..C. Logs p = first cut. */
-function drawSplit(m: Sim, name: string, cuts: readonly number[], detail: Record<string, string | number> = {}): number {
+function drawSplit(m: Sim, name: string, cuts: readonly number[], detail: Detail | ((outcome: number) => Detail) = {}): number {
   const { q, u } = nextQuantum(m);
   let outcome = cuts.length;
   for (let i = 0; i < cuts.length; i++) {
@@ -359,7 +378,7 @@ function drawSplit(m: Sim, name: string, cuts: readonly number[], detail: Record
   }
   const named: Record<string, number> = {};
   cuts.forEach((c, i) => { named[`cut${i}`] = c; });
-  log(m, `draw:${name}`, { p: cuts[0] ?? 0, u, detail: { ...detail, ...named, outcome } });
+  log(m, `draw:${name}`, { p: cuts[0] ?? 0, u, detail: { ...(typeof detail === "function" ? detail(outcome) : detail), ...named, outcome } });
   return outcome;
 }
 
@@ -413,24 +432,30 @@ function syncRoster(m: Sim): Result<void> {
     m.s.ppSpots = cur.filter((x) => !leaving.has(x.id));
     return ok(undefined);
   }
+  const joined = joinSkaters(cur, m.s.formation, m.s.formationSide, n, m.input);
+  if (!joined.ok) return joined;
+  m.s.ppSpots = joined.value;
+  return ok(undefined);
+}
+
+/** O(S^2). The earliest absent skaters in input order join on free formation spots until `n` are on the ice; nobody else moves. */
+export function joinSkaters(cur: readonly PpSpot[], formation: PpFormationName, side: FormationSide, n: number, input: RunInput): Result<PpSpot[]> {
   const on = new Set(cur.map((x) => x.id));
   const taken = new Set<SpotName>(cur.map((x) => x.spot));
-  const spots = formationSpots(m.s.formation, n, m.s.formationSide);
+  const spots = formationSpots(formation, n, side);
   if (!spots.ok) return spots;
-  const free = [...spots.value, ...Object.keys(OZ_SPOTS).filter(isSpot)].filter((sp) => !taken.has(sp));
-  const joining = m.input.pp.skaters.filter((s) => !on.has(s.id)).slice(0, n - cur.length);
+  const free = [...spots.value, ...Object.keys(OZ_SPOTS).filter(isSpot)];
   const out: PpSpot[] = cur.map((x) => ({ ...x }));
-  for (const s of joining) {
+  for (const s of input.pp.skaters.filter((x) => !on.has(x.id)).slice(0, n - cur.length)) {
     const spot = free.find((sp) => !taken.has(sp));
     if (spot === undefined) return err("no free spot for a joining PP skater");
     taken.add(spot);
     out.push({ id: s.id, spot });
   }
-  m.s.ppSpots = out;
-  return ok(undefined);
+  return ok(out);
 }
 
-/** Roster sync, then PK positions for the current puck and strength. O(S^2 + D). */
+/** Roster sync, then PK positions and the goalie for the current puck, arrival and strength. O(S^2 + D). */
 function refresh(m: Sim): Result<void> {
   const r = syncRoster(m);
   if (!r.ok) return r;
@@ -440,25 +465,34 @@ function refresh(m: Sim): Result<void> {
   }
   const st = strengthOf(m.s.penalties, m.s.goaliePulled, m.s.clock.period, m.gt);
   if (!st.ok) return st;
-  const pk = pkPositions(m.s.puck, st.value.pk);
+  const pk = pkShape(m.s.puck, m.s.arrival, st.value.pk, m.kill);
   if (!pk.ok) return pk;
   m.s.pkPos = pk.value;
+  m.s.goalie = goalieFor(m.s.puck, m.s.arrival);
+  return ok(undefined);
+}
+
+/** Everyone back on the current formation's spots, the quarterback on the first. O(S^2). */
+function lineUp(m: Sim): Result<void> {
+  const ids = rosterIds(m);
+  const first = ids[0];
+  if (first === undefined) return err("no PP skaters on ice");
+  const placed = placePp(ids, m.s.formation, first, m.s.formationSide, fitOf(m.input));
+  if (!placed.ok) return placed;
+  m.s.ppSpots = placed.value;
   return ok(undefined);
 }
 
 /** Line up for a faceoff at `dot`: formation spots, loose puck on the dot. O(S^2 + D). */
 function setFaceoff(m: Sim, dot: FaceoffDot): Result<void> {
   m.s.carrier = { kind: "loose" };
+  m.s.arrival = null;
   const r = syncRoster(m);
   if (!r.ok) return r;
-  const ids = rosterIds(m);
-  const first = ids[0];
-  if (first === undefined) return err("no PP skaters on ice");
   // The overload side follows the dot: the strong side is where the draw is.
   if (dot !== "centre") m.s.formationSide = dot === "oz_left" ? "left" : "right";
-  const placed = placePp(ids, m.s.formation, first, m.s.formationSide);
-  if (!placed.ok) return placed;
-  m.s.ppSpots = placed.value;
+  const l = lineUp(m);
+  if (!l.ok) return l;
   m.s.puck = copyVec(FACEOFF_DOTS[dot]);
   m.s.phase = { kind: "faceoff", dot };
   log(m, "faceoff_setup", { detail: { dot } });
@@ -471,25 +505,50 @@ function spotOf(m: Pick<Sim, "s">, id: number): Result<SpotName> {
   return h === undefined ? err(`PP skater ${id} is not on the ice`) : ok(h.spot);
 }
 
-/** Give the puck to on-ice PP skater `id` at their spot; phase decision. O(S). */
-function giveTo(m: Sim, id: number): Result<null> {
+/** Give the puck to on-ice PP skater `id` at their spot; phase decision. `arrival` null = the kill gets set. O(S). */
+function giveTo(m: Sim, id: number, arrival: Arrival = null): Result<null> {
   const sp = spotOf(m, id);
   if (!sp.ok) return sp;
   m.s.carrier = { kind: "pp", id };
   m.s.puck = spotPos(sp.value);
+  m.s.arrival = arrival;
   m.s.phase = { kind: "decision" };
   return ok(null);
 }
 
-/** PP recovers the puck: nearest PP skater to `point` gets it. O(S). */
-function ppRecovers(m: Sim, point: Vec2): Result<null> {
-  const id = nearestPp(m.s.ppSpots, point);
+/** O(1). A puck won this close to the net is a scramble: the goalie is still down. */
+export const reboundArrival = (spot: SpotName): Arrival =>
+  (dist(spotPos(spot), NET) <= TEMPO.TIGHT_FT ? { from: { x: NET.x, y: NET.y }, how: "rebound" } : null);
+
+/** Who wins a puck at `at`: the nearest PP skater and the nearest defender, for the log and the recovery. O(S + D). */
+function contest(m: Sim, at: Vec2): Result<{ byId: number; detail: (pp: boolean) => Detail }> {
+  const id = nearestPp(m.s.ppSpots, at);
   if (!id.ok) return id;
-  return giveTo(m, id.value);
+  return ok({ byId: id.value, detail: (pp) => ({ x: at.x, y: at.y, ...(pp ? { byId: id.value } : { pkIndex: nearestPk(m, at) }) }) });
 }
 
-/** Move to the zone-entry pause with the quarterback carrying from centre ice. O(S). */
+/** O(D). Index of the defender nearest `at` (ties: lowest), -1 with nobody there. */
+function nearestPk(m: Sim, at: Vec2): number {
+  let best = -1, bestD = Infinity;
+  m.s.pkPos.forEach((p, i) => {
+    const d = dist(p, at);
+    if (d < bestD) { best = i; bestD = d; }
+  });
+  return best;
+}
+
+/** PP skater `id` comes up with a puck at `at`. Outside the zone that means a new entry; `scramble`: in tight it is a rebound. O(S). */
+function ppRecovers(m: Sim, id: number, at: Vec2, scramble: boolean): Result<null> {
+  if (at.x < OZ_BOUNDS.X_MIN) return toZoneEntry(m);
+  const sp = spotOf(m, id);
+  if (!sp.ok) return sp;
+  return giveTo(m, id, scramble ? reboundArrival(sp.value) : null);
+}
+
+/** Move to the zone-entry pause: everyone regrouped in formation, the quarterback carrying from centre ice. O(S^2). */
 function toZoneEntry(m: Sim): Result<null> {
+  const l = lineUp(m);
+  if (!l.ok) return l;
   const qb = quarterback(m);
   if (!qb.ok) return qb;
   m.s.carrier = { kind: "pp", id: qb.value };
@@ -501,17 +560,18 @@ function toZoneEntry(m: Sim): Result<null> {
 // ============================================================================ evaluating calls
 
 /** Read-only view used to price calls. */
-interface View { input: RunInput; gt: GameType; s: RunState; now: number; boundary: number }
+interface View { input: RunInput; gt: GameType; kill: KillStyle; s: RunState; now: number; boundary: number }
 
-type Plan =
+/** How a call resolves. Exported for the grader, which turns a plan into an expected value. */
+export type Plan =
   | { kind: "pass"; to: number; p: number; mid: Vec2 }
   | { kind: "skate"; to: SpotName; p: number; mid: Vec2 }
-  | { kind: "shoot"; shooterId: number; at: Vec2; shot: ShotLikelihood }
-  | { kind: "set_play"; receiverId: number; toSpot: SpotName; passP: number; mid: Vec2; shot: ShotLikelihood }
+  | { kind: "shoot"; shooterId: number; at: Vec2; shot: PricedShot }
+  | { kind: "set_play"; receiverId: number; toSpot: SpotName; passP: number; mid: Vec2; shot: PricedShot }
   | { kind: "faceoff"; dot: FaceoffDot; takerId: number; target: FaceoffTarget; p: number; formation?: PpFormationName }
   | { kind: "zone_entry"; method: EntryMethod; lane: EntryLane; formation: PpFormationName; p: number }
   | { kind: "breakout"; method: BreakoutMethod; p: number };
-interface Evaluated { option: CallOption; plan: Plan }
+export interface Evaluated { option: CallOption; plan: Plan }
 
 /** O(K^3 + period). */
 function makeView(state: RunState, input: RunInput, gt: GameType): Result<View> {
@@ -522,8 +582,10 @@ function makeView(state: RunState, input: RunInput, gt: GameType): Result<View> 
   const b = nextBoundaryS(state.penalties, state.clock, gt);
   if (!b.ok) return b;
   const raw: Partial<RunState> = state;
-  const s: RunState = { ...state, formation: raw.formation ?? input.settings.formation, formationSide: raw.formationSide ?? "left" };
-  return ok({ input, gt, s, now: now.value, boundary: b.value });
+  const arrival = raw.arrival ?? null;
+  const s: RunState = { ...state, formation: raw.formation ?? input.settings.formation, formationSide: raw.formationSide ?? "left",
+    arrival, goalie: raw.goalie ?? goalieFor(state.puck, arrival) };
+  return ok({ input, gt, kill: killStyleOf(input), s, now: now.value, boundary: b.value });
 }
 
 /** O(1). */
@@ -542,8 +604,6 @@ function ppSkaterAt(v: View, id: number, at?: SpotName): Result<Skater> {
   return ok({ ...base, pos: spotPos(sp) });
 }
 
-const defendersOf = (v: View): Defender[] => v.s.pkPos.map((pos) => ({ pos: copyVec(pos) }));
-
 /** O(S). The puck carrier in a decision phase. */
 function carrierOf(v: View): Result<Skater> {
   const c = v.s.carrier;
@@ -551,48 +611,13 @@ function carrierOf(v: View): Result<Skater> {
   return ppSkaterAt(v, c.id);
 }
 
-/** O(S). Receiver for a set play: a non-carrier on toSpot, else the nearest within range (ties: lowest id). */
-function setPlayReceiver(v: View, carrierId: number, toSpot: SpotName): number | null {
-  const others = v.s.ppSpots.filter((x) => x.id !== carrierId);
-  const holder = others.find((x) => x.spot === toSpot);
-  if (holder !== undefined) return holder.id;
-  const target = spotPos(toSpot);
-  let best: { id: number; d: number } | null = null;
-  for (const x of others) {
-    const d = dist(spotPos(x.spot), target);
-    if (d > SET_PLAY_MAX_SPOT_DIST_FT) continue;
-    if (best === null || d < best.d || (d === best.d && x.id < best.id)) best = { id: x.id, d };
-  }
-  return best === null ? null : best.id;
-}
-
-/** O(P). Best PK faceoff taker (ties: lowest id). */
-function bestPkTaker(input: RunInput): { id: number; rate: number } | null {
-  let best: { id: number; rate: number } | null = null;
-  for (const k of input.pk.skaters) {
-    if (best === null || k.faceoffWinRate > best.rate || (k.faceoffWinRate === best.rate && k.id < best.id)) {
-      best = { id: k.id, rate: k.faceoffWinRate };
-    }
-  }
-  return best;
-}
-
-/**
- * The split actually sampled for an unblocked shot: goal [0, pGU), save [pGU, saveCut), miss above.
- * pOnNet is a display number; the save band is max(pGU, pOnNet) - pGU. O(1).
- */
-function shotSplit(shot: ShotLikelihood): { pGU: number; saveCut: number } {
-  const unblocked = 1 - shot.pBlocked;
-  const pGU = unblocked > 0 ? Math.min(1, shot.pGoal / unblocked) : 0;
-  return { pGU, saveCut: Math.max(pGU, shot.pOnNet) };
-}
-
 /** Breakdown fields for a priced shot, including the sampled conditional split. O(1). */
-function shotBreakdown(shot: ShotLikelihood): Record<string, number> {
+function shotBreakdown(shot: PricedShot): Record<string, number> {
   const { pGU, saveCut } = shotSplit(shot);
   return {
     pGoal: shot.pGoal, pBlocked: shot.pBlocked, pOnNet: shot.pOnNet, distanceFt: shot.distanceFt,
     pGoalIfUnblocked: pGU, pSaveIfUnblocked: saveCut - pGU, pMissIfUnblocked: 1 - saveCut,
+    quality: shot.quality, late: shot.late,
   };
 }
 
@@ -612,14 +637,9 @@ function callDetail(call: Call): Record<string, string | number> {
   }
 }
 
-/** O(D + R). Shot numbers for `shooter` (already positioned). */
-function priceShot(v: View, shooter: Skater, opt: ShotOption, corner: Corner): Result<ShotLikelihood> {
-  const shot = shotLikelihood(shooter, v.input.pk.goalie, opt, zoneFor(corner, v.input.pk.goalie), defendersOf(v), v.input.rates);
-  if (!shot.ok) return shot;
-  const { pGoal, pBlocked, pOnNet } = shot.value;
-  if (!isProb(pGoal) || !isProb(pBlocked) || !isProb(pOnNet)) return err("shot probabilities out of range");
-  return shot;
-}
+/** O(1). */
+export const breakoutP = (method: BreakoutMethod): number =>
+  (method === "carry" ? BREAKOUT.CARRY_P : method === "pass" ? BREAKOUT.PASS_P : BREAKOUT.RIM_P);
 
 /**
  * Price one call in the current phase and say how it would resolve. Errors for calls that are not
@@ -640,10 +660,10 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (!v.s.ppSpots.some((x) => x.id === call.to)) return err(`unknown pass target ${call.to}`);
       const to = ppSkaterAt(v, call.to);
       if (!to.ok) return to;
-      const r = passLikelihood(from.value, to.value, defendersOf(v));
+      const r = passOdds(from.value, to.value, v.s.pkPos, v.kill, v.s.arrival);
       if (!r.ok) return r;
       const { p, distanceFt, laneThreat, receiverThreat } = r.value;
-      return done(option(v, call, p, { distanceFt, laneThreat, receiverThreat }, TIME.PASS_S),
+      return done(option(v, call, p, { distanceFt, laneThreat, receiverThreat }, KILL[v.kill].PASS_S),
         { kind: "pass", to: call.to, p, mid: midpoint(from.value.pos, to.value.pos) });
     }
     case "skate": {
@@ -653,7 +673,9 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (!isSpot(call.to)) return err(`unknown spot ${String(call.to)}`);
       const here = v.s.ppSpots.find((x) => x.id === c.value.id)?.spot;
       if (here === call.to) return err(`carrier is already on spot ${call.to}`);
-      const r = skateLikelihood(c.value, call.to, defendersOf(v));
+      if (v.s.ppSpots.some((x) => x.spot === call.to)) return err(`a teammate holds spot ${call.to}`);
+      if (dist(c.value.pos, spotPos(call.to)) > SKATE_MAX_FT) return err(`spot ${call.to} is too far to carry to in one go`);
+      const r = skateOdds(c.value, call.to, v.s.pkPos, v.kill, v.s.arrival);
       if (!r.ok) return r;
       const d = Math.max(MIN_STEP_S, Math.ceil(r.value.distanceFt / SKATE_SPEED_FPS));
       return done(option(v, call, r.value.p, { distanceFt: r.value.distanceFt, pathThreat: r.value.pathThreat }, d),
@@ -665,9 +687,13 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (!isCorner(call.corner)) return err(`unknown corner ${String(call.corner)}`);
       const c = carrierOf(v);
       if (!c.ok) return c;
-      const shot = priceShot(v, c.value, call.option, call.corner);
+      const here = v.s.ppSpots.find((x) => x.id === c.value.id)?.spot;
+      if (here === undefined || !legalShots(here, v.s.arrival).includes(call.option)) {
+        return err(`shot option ${call.option} is not available from ${String(here)} here`);
+      }
+      const shot = shotOdds(v.input, c.value, call.option, call.corner, v.s.pkPos, v.s.goalie, isScreened(v.s.ppSpots, c.value.id), v.s.arrival);
       if (!shot.ok) return shot;
-      return done(option(v, call, shot.value.pGoal, shotBreakdown(shot.value), TIME.SHOT_S),
+      return done(option(v, call, shot.value.pGoal, shotBreakdown(shot.value), shotSeconds(v.boundary - v.now)),
         { kind: "shoot", shooterId: c.value.id, at: copyVec(c.value.pos), shot: shot.value });
     }
     case "set_play": {
@@ -675,19 +701,18 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (!isSetPlay(call.id)) return err(`unknown set play ${String(call.id)}`);
       const c = carrierOf(v);
       if (!c.ok) return c;
-      const sp = SET_PLAYS[call.id];
-      const rid = setPlayReceiver(v, c.value.id, sp.toSpot);
-      if (rid === null) return err(`set play ${call.id} is not available: nobody can reach ${sp.toSpot}`);
-      const recv = ppSkaterAt(v, rid, sp.toSpot);
+      const sp = setPlayTarget(call.id, c.value.pos);
+      const rid = sp === null ? null : setPlayReceiver(v.s.ppSpots, c.value.id, sp.spot);
+      if (sp === null || rid === null) return err(`set play ${call.id} is not available: nobody can reach the shooting spot`);
+      const recv = ppSkaterAt(v, rid, sp.spot);
       if (!recv.ok) return recv;
-      const pass = passLikelihood(c.value, recv.value, defendersOf(v));
-      if (!pass.ok) return pass;
-      const shot = priceShot(v, recv.value, sp.option, sp.corner);
-      if (!shot.ok) return shot;
-      const passP = pass.value.p;
-      return done(option(v, call, passP * shot.value.pGoal, { ...shotBreakdown(shot.value), passP, receiverId: rid },
-        TIME.PASS_S + TIME.SHOT_S),
-      { kind: "set_play", receiverId: rid, toSpot: sp.toSpot, passP, mid: midpoint(c.value.pos, recv.value.pos), shot: shot.value });
+      const odds = setPlayOdds(v.input, call.id, c.value, recv.value, sp.corner, v.s.pkPos, v.kill, v.s.arrival,
+        isScreened(v.s.ppSpots, rid));
+      if (!odds.ok) return odds;
+      const { pass, shot } = odds.value, at = recv.value.pos;
+      return done(option(v, call, pass.p * shot.pGoal,
+        { ...shotBreakdown(shot), passP: pass.p, receiverId: rid, toX: at.x, toY: at.y }, KILL[v.kill].PASS_S + TIME.SHOT_S),
+      { kind: "set_play", receiverId: rid, toSpot: sp.spot, passP: pass.p, mid: midpoint(c.value.pos, at), shot });
     }
     case "faceoff": {
       if (ph.kind !== "faceoff") return wrongPhase();
@@ -695,11 +720,11 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       if (call.formation !== undefined && !isFormation(call.formation)) return err(`unknown formation ${String(call.formation)}`);
       if (!v.s.ppSpots.some((x) => x.id === call.takerId)) return err(`unknown faceoff taker ${call.takerId}`);
       const taker = v.input.pp.skaters.find((s) => s.id === call.takerId);
-      const opp = bestPkTaker(v.input);
-      if (taker === undefined || opp === null) return err(`unknown faceoff taker ${call.takerId}`);
-      const pA = taker.faceoffWinRate, pB = opp.rate;
-      const p = (pA * (1 - pB)) / (pA * (1 - pB) + pB * (1 - pA));
-      return done(option(v, call, p, { pTaker: pA, pOpponent: pB, opponentId: opp.id }, TIME.FACEOFF_S),
+      if (taker === undefined) return err(`unknown faceoff taker ${call.takerId}`);
+      const odds = faceoffOdds(v.input, taker);
+      if (!odds.ok) return odds;
+      const { p, pOpponent, opponentId } = odds.value;
+      return done(option(v, call, p, { pTaker: taker.faceoffWinRate, pOpponent, opponentId }, TIME.FACEOFF_S),
         { kind: "faceoff", dot: ph.dot, takerId: call.takerId, target: call.target, p,
           ...(call.formation !== undefined ? { formation: call.formation } : {}) });
     }
@@ -711,18 +736,14 @@ function evaluate(v: View, call: Call): Result<Evaluated> {
       const lane = call.lane ?? "middle", formation = call.formation ?? v.s.formation;
       const c = carrierOf(v);
       if (!c.ok) return c;
-      const laneLogit = ENTRY.LANE_LOGIT[laneKind(lane, v.s.formationSide)];
-      const base = call.method === "carry" ? logit(ENTRY.CARRY_P) + Math.log(c.value.puckControlMult)
-        : call.method === "drop" ? logit(ENTRY.DROP_P) + Math.log(c.value.playmakingMult)
-          : logit(ENTRY.DUMP_RECOVER_P);
-      const p = Math.min(ENTRY.P_CAP, Math.max(ENTRY.P_FLOOR, sigmoid(base + laneLogit)));
+      const { p, laneLogit } = entryOdds(c.value, call.method, lane, v.s.formationSide);
       return done(option(v, call, p, { carrierId: c.value.id, laneLogit, laneOddsMult: Math.exp(laneLogit) }, TIME.ENTRY_S),
         { kind: "zone_entry", method: call.method, lane, formation, p });
     }
     case "breakout": {
       if (ph.kind !== "breakout") return wrongPhase();
       if (!isBreakout(call.method)) return err(`unknown breakout method ${String(call.method)}`);
-      const p = call.method === "carry" ? BREAKOUT.CARRY_P : call.method === "pass" ? BREAKOUT.PASS_P : BREAKOUT.RIM_P;
+      const p = breakoutP(call.method);
       return done(option(v, call, p, {}, TIME.BREAKOUT_S), { kind: "breakout", method: call.method, p });
     }
     default:
@@ -735,8 +756,11 @@ function candidates(v: View): Result<Call[]> {
   const ph = v.s.phase;
   switch (ph.kind) {
     case "ended": return err("run has ended");
-    case "faceoff":
-      return ok(v.s.ppSpots.flatMap((x) => FACEOFF_TARGETS.map((target): Call => ({ type: "faceoff", takerId: x.id, target }))));
+    case "faceoff": {
+      const onIce = v.s.ppSpots.flatMap((x) => v.input.pp.skaters.find((k) => k.id === x.id) ?? []);
+      return ok(drawTakers(onIce)
+        .flatMap((x) => FACEOFF_TARGETS.map((target): Call => ({ type: "faceoff", takerId: x.id, target }))));
+    }
     case "zone_entry":
       return ok(ENTRY_METHODS.flatMap((method) => ENTRY_LANES.map((lane): Call =>
         ({ type: "zone_entry", method, lane, formation: v.s.formation }))));
@@ -745,14 +769,19 @@ function candidates(v: View): Result<Call[]> {
       const c = carrierOf(v);
       if (!c.ok) return c;
       const here = v.s.ppSpots.find((x) => x.id === c.value.id)?.spot;
+      if (here === undefined) return err(`carrier ${c.value.id} has no spot`);
+      const taken = new Set<SpotName>(v.s.ppSpots.map((x) => x.spot));
       const calls: Call[] = [];
       for (const x of v.s.ppSpots) if (x.id !== c.value.id) calls.push({ type: "pass", to: x.id });
-      for (const sp of Object.keys(OZ_SPOTS).filter(isSpot)) if (sp !== here) calls.push({ type: "skate", to: sp });
-      for (const option of Object.keys(SHOT_OPTIONS).filter(isShotOption)) {
+      for (const sp of Object.keys(OZ_SPOTS).filter(isSpot)) {
+        if (!taken.has(sp) && dist(c.value.pos, spotPos(sp)) <= SKATE_MAX_FT) calls.push({ type: "skate", to: sp });
+      }
+      for (const option of legalShots(here, v.s.arrival)) {
         for (const corner of CORNERS) calls.push({ type: "shoot", option, corner });
       }
       for (const id of Object.keys(SET_PLAYS).filter(isSetPlay)) {
-        if (setPlayReceiver(v, c.value.id, SET_PLAYS[id].toSpot) !== null) calls.push({ type: "set_play", id });
+        const t = setPlayTarget(id, c.value.pos);
+        if (t !== null && setPlayReceiver(v.s.ppSpots, c.value.id, t.spot) !== null) calls.push({ type: "set_play", id });
       }
       return ok(calls);
     }
@@ -760,6 +789,9 @@ function candidates(v: View): Result<Call[]> {
 }
 
 // ============================================================================ resolving
+
+/** Where the kill has the puck after a failed entry: the middle of the blue line. */
+export const ENTRY_LOSS: Vec2 = { x: OZ_BOUNDS.X_MIN, y: 0 };
 
 /** Auto-played follow-ups, processed until a pause phase. */
 type Action =
@@ -813,6 +845,7 @@ function timed(m: Sim, d: number, label: string, resolve: () => Result<Action | 
   const c = setAbs(m, m.abs + d);
   if (!c.ok) return c;
   m.s.penalties = expireUpTo(m.s.penalties, m.abs, false);
+  m.s.arrival = null; // whoever ends up with the puck sets it again
   const r = resolve();
   if (!r.ok || m.s.phase.kind === "ended") return r.ok ? ok(null) : r;
   m.s.penalties = expireUpTo(m.s.penalties, m.abs, true);
@@ -828,12 +861,12 @@ function timed(m: Sim, d: number, label: string, resolve: () => Result<Action | 
 }
 
 /** PP goal at the current second. O(K + S^2). */
-function ppGoal(m: Sim): Result<null> {
+function ppGoal(m: Sim, shooterId: number): Result<null> {
   m.s.score.pp++;
   m.s.justScored = true;
   m.s.penalties = releaseOnGoal(m.s.penalties, m.abs);
   m.s.goaliePulled = false;
-  log(m, "goal", { detail: { side: "pp" } });
+  log(m, "goal", { detail: { side: "pp", shooterId } });
   if (m.s.clock.period > REGULATION_PERIODS) { end(m, "game_end", "ot_goal"); return ok(null); }
   if (!ppActive(m.s.penalties)) { end(m, "pp_expired", null); return ok(null); }
   const f = setFaceoff(m, "centre");
@@ -851,7 +884,7 @@ function shGoal(m: Sim): Result<null> {
 /** Failed pass: interception or a loose puck at the lane midpoint. O(1). */
 function passFailure(m: Sim, mid: Vec2): Result<Action> {
   m.s.puck = copyVec(mid);
-  if (draw(m, "intercept", RECOVERY.PASS_INTERCEPT_P)) {
+  if (draw(m, "intercept", RECOVERY.PASS_INTERCEPT_P, (hit) => ({ x: mid.x, y: mid.y, ...(hit ? { pkIndex: nearestPk(m, mid) } : {}) }))) {
     m.s.carrier = { kind: "pk" };
     return ok({ k: "pk_possession" });
   }
@@ -866,51 +899,69 @@ function pkGets(m: Sim, at: Vec2): Result<Action> {
   return ok({ k: "pk_possession" });
 }
 
+/** O(S + D). One battle for a puck at `at`: PP with probability `p` (a scramble), else the PK has it there. */
+function battle(m: Sim, name: string, p: number, at: Vec2, ppId?: number): Result<Action | null> {
+  const c = contest(m, at);
+  if (!c.ok) return c;
+  const id = ppId ?? c.value.byId;
+  return draw(m, name, p, (hit) => ({ ...c.value.detail(hit), ...(hit ? { byId: id } : {}) }))
+    ? ppRecovers(m, id, at, true) : pkGets(m, at);
+}
+
 /** Block / goal / save / miss chain for a shot from `at` by `shooterId`. O(S + K + D). */
-function shotChain(m: Sim, shooterId: number, at: Vec2, shot: ShotLikelihood): Result<Action | null> {
-  const { pBlocked } = shot;
-  if (draw(m, "block", pBlocked, { shooterId })) {
-    if (draw(m, "blocked_recover", RECOVERY.BLOCKED_PP_P)) return ppRecovers(m, at);
-    return pkGets(m, at);
-  }
+function shotChain(m: Sim, shooterId: number, at: Vec2, shot: PricedShot): Result<Action | null> {
+  if (draw(m, "block", shot.pBlocked, (hit) => ({ shooterId, x: at.x, y: at.y,
+    ...(hit ? { pkIndex: blockerOf(m, at) } : {}) }))) return battle(m, "blocked_recover", RECOVERY.BLOCKED_PP_P, at);
   const { pGU, saveCut } = shotSplit(shot);
   const outcome = drawSplit(m, "shot", [pGU, saveCut], { shooterId });
-  if (outcome === 0) return ppGoal(m);
+  if (outcome === 0) return ppGoal(m, shooterId);
   if (outcome === 1) {
-    log(m, "save");
+    log(m, "save", { detail: { shooterId, x: NET.x, y: NET.y } });
     if (draw(m, "freeze", RECOVERY.SAVE_FREEZE_P)) {
       const f = setFaceoff(m, at.y >= 0 ? "oz_left" : "oz_right");
       return f.ok ? ok(null) : f;
     }
-    if (draw(m, "rebound", RECOVERY.REBOUND_PP_P)) {
-      const front = m.s.ppSpots.find((x) => x.spot === "net_front");
-      return front !== undefined ? giveTo(m, front.id) : ppRecovers(m, NET);
-    }
-    return pkGets(m, NET);
+    return battle(m, "rebound", RECOVERY.REBOUND_PP_P, NET, m.s.ppSpots.find((x) => x.spot === "net_front")?.id);
   }
-  log(m, "miss");
-  const wide = spotPos(at.y >= 0 ? "goal_line_left" : "goal_line_right");
-  if (draw(m, "miss_recover", RECOVERY.MISS_PP_P)) return ppRecovers(m, wide);
-  return pkGets(m, wide);
+  const wide = wideSpot(at);
+  log(m, "miss", { detail: { shooterId, x: wide.x, y: wide.y } });
+  return battle(m, "miss_recover", RECOVERY.MISS_PP_P, wide);
+}
+
+/** O(1). Where a shot that misses the net from `at` ends up: the near-side goal line. */
+export const wideSpot = (at: Vec2): Vec2 => spotPos(at.y >= 0 ? "goal_line_left" : "goal_line_right");
+
+/** O(D). Defender closest to the shooting lane at -> net (display only). */
+function blockerOf(m: Sim, at: Vec2): number {
+  let best = -1, bestD = Infinity;
+  const dx = NET.x - at.x, dy = NET.y - at.y, len2 = dx * dx + dy * dy;
+  m.s.pkPos.forEach((p, i) => {
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((p.x - at.x) * dx + (p.y - at.y) * dy) / len2)) : 0;
+    const d = dist(p, { x: at.x + t * dx, y: at.y + t * dy });
+    if (d < bestD) { best = i; bestD = d; }
+  });
+  return best;
 }
 
 /** O(S). Faceoff winner group: point spots, half-wall spots, or nearest to the dot. */
-function faceoffWinner(m: Sim, target: FaceoffTarget, dot: FaceoffDot): Result<number> {
+export function faceoffWinner(spots: readonly PpSpot[], target: FaceoffTarget, dot: FaceoffDot): Result<number> {
   const prefix = target === "point" ? "point_" : target === "half_wall" ? "half_wall_" : null;
-  const group = prefix === null ? m.s.ppSpots : m.s.ppSpots.filter((x) => x.spot.startsWith(prefix));
-  return nearestPp(group.length > 0 ? group : m.s.ppSpots, FACEOFF_DOTS[dot]);
+  const group = prefix === null ? spots : spots.filter((x) => x.spot.startsWith(prefix));
+  return nearestPp(group.length > 0 ? group : spots, FACEOFF_DOTS[dot]);
 }
 
 /** Resolve the player's call at t1. O(S + K + D). */
 function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
   switch (plan.kind) {
-    case "pass":
-      if (draw(m, "pass", plan.p, { to: plan.to })) return giveTo(m, plan.to);
+    case "pass": {
+      const from = copyVec(m.s.puck);
+      if (draw(m, "pass", plan.p, { to: plan.to })) return giveTo(m, plan.to, { from, how: "pass" });
       return passFailure(m, plan.mid);
+    }
     case "skate": {
       const c = m.s.carrier;
       if (c.kind !== "pp") return err("skate without a PP carrier");
-      if (draw(m, "skate", plan.p, { to: plan.to })) {
+      if (draw(m, "skate", plan.p, (hit) => ({ to: plan.to, ...(hit ? {} : { x: plan.mid.x, y: plan.mid.y }) }))) {
         const moved = moveCarrierTo(m.s.ppSpots, c.id, plan.to);
         if (!moved.ok) return moved;
         m.s.ppSpots = moved.value;
@@ -923,12 +974,8 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
     case "shoot":
       return shotChain(m, plan.shooterId, plan.at, plan.shot);
     case "set_play": {
-      if (!draw(m, "pass", plan.passP, { to: plan.receiverId, setPlay: true })) return passFailure(m, plan.mid);
-      const moved = moveCarrierTo(m.s.ppSpots, plan.receiverId, plan.toSpot);
-      if (!moved.ok) return moved;
-      m.s.ppSpots = moved.value;
-      const g = giveTo(m, plan.receiverId);
-      if (!g.ok) return g;
+      // The receiver steps into the play spot for the shot and drops back to his own afterwards.
+      if (!draw(m, "pass", plan.passP, { to: plan.receiverId, setPlay: true, spot: plan.toSpot })) return passFailure(m, plan.mid);
       return shotChain(m, plan.receiverId, spotPos(plan.toSpot), plan.shot);
     }
     case "faceoff":
@@ -937,13 +984,13 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
         const changed = plan.formation !== undefined && plan.formation !== m.s.formation;
         if (plan.formation !== undefined) m.s.formation = plan.formation;
         if (plan.dot === "centre") return toZoneEntry(m);
-        const w = faceoffWinner(m, plan.target, plan.dot);
+        const w = faceoffWinner(m.s.ppSpots, plan.target, plan.dot);
         if (!w.ok) return w;
         if (changed) {
           // A new setup on a won draw: the winner keeps his spot, the rest fall into the new formation.
           const at = spotOf(m, w.value);
           if (!at.ok) return at;
-          const placed = placePpPinned(rosterIds(m), m.s.formation, m.s.formationSide, [{ id: w.value, spot: at.value }]);
+          const placed = placePpPinned(rosterIds(m), m.s.formation, m.s.formationSide, [{ id: w.value, spot: at.value }], fitOf(m.input));
           if (!placed.ok) return placed;
           m.s.ppSpots = placed.value;
           log(m, "setup", { detail: { trigger: "faceoff", formation: m.s.formation, side: m.s.formationSide, dot: plan.dot } });
@@ -961,7 +1008,8 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
       if (draw(m, "entry", plan.p, { method: plan.method, lane: plan.lane, formation: plan.formation, side: m.s.formationSide })) {
         return ok({ k: "setup", carrierId: c.id, method: plan.method, lane: plan.lane });
       }
-      return pkGets(m, { x: OZ_BOUNDS.X_MIN, y: 0 });
+      const l = lineUp(m);
+      return l.ok ? pkGets(m, ENTRY_LOSS) : l;
     }
     case "breakout":
       if (draw(m, "breakout", plan.p, { method: plan.method })) return toZoneEntry(m);
@@ -973,24 +1021,23 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
 function runAction(m: Sim, a: Action): Result<Action | null> {
   switch (a.k) {
     case "loose":
-      return timed(m, TIME.LOOSE_S, "loose", () => {
-        if (draw(m, "loose", RECOVERY.LOOSE_PP_P)) return ppRecovers(m, m.s.puck);
-        m.s.carrier = { kind: "pk" };
-        return ok({ k: "pk_possession" });
-      });
+      return timed(m, TIME.LOOSE_S, "loose", () => battle(m, "loose", RECOVERY.LOOSE_PP_P, copyVec(m.s.puck)));
     case "pk_possession":
       return timed(m, TIME.PK_POSSESSION_S, "pk_possession", () => {
-        const o = drawSplit(m, "pk_possession", [PK.CLEAR_P, PK.CLEAR_P + PK.SH_CHANCE_P]);
+        const at = copyVec(m.s.puck);
+        const c = contest(m, at);
+        if (!c.ok) return c;
+        const o = drawSplit(m, "pk_possession", [PK.CLEAR_P, PK.CLEAR_P + PK.SH_CHANCE_P], (k) => c.value.detail(k === 2));
         if (o === 0) {
           if (m.s.goaliePulled && draw(m, "en_clear", PK.EN_CLEAR_GOAL_P)) return shGoal(m);
           return ok({ k: "clear" });
         }
         if (o === 1) {
-          log(m, "sh_chance");
+          log(m, "sh_chance", { detail: { x: at.x, y: at.y } });
           if (draw(m, "sh_goal", m.s.goaliePulled ? PK.EN_GOAL_P : PK.SH_GOAL_P)) return shGoal(m);
           return ok({ k: "clear" });
         }
-        return ppRecovers(m, m.s.puck);
+        return ppRecovers(m, c.value.byId, at, false);
       });
     case "clear": {
       const ppEnd = ppEndS(m.s.penalties);
@@ -1024,7 +1071,7 @@ function runAction(m: Sim, a: Action): Result<Action | null> {
         if (land.trailer !== null && trailerId === undefined) return err("drop entry needs a trailing teammate");
         const pins: PpSpot[] = [{ id: a.carrierId, spot: land.carrier }];
         if (land.trailer !== null && trailerId !== undefined) pins.push({ id: trailerId, spot: land.trailer });
-        const placed = placePpPinned(ids, m.s.formation, m.s.formationSide, pins);
+        const placed = placePpPinned(ids, m.s.formation, m.s.formationSide, pins, fitOf(m.input));
         if (!placed.ok) return placed;
         m.s.ppSpots = placed.value;
         const holder = trailerId ?? a.carrierId;
@@ -1055,15 +1102,16 @@ export function initRun(input: RunInput): Result<RunState> {
   const ids = input.pp.skaters.slice(0, now.value.ppOnIce).map((s) => s.id);
   const first = ids[0];
   if (first === undefined) return err("no PP skaters");
-  const placed = placePp(ids, input.settings.formation, first, "left");
+  const placed = placePp(ids, input.settings.formation, first, "left", fitOf(input));
   if (!placed.ok) return placed;
   const m: Sim = {
-    input, gt: gt.value, abs: now.value.now, ci: null,
+    input, gt: gt.value, kill: killStyleOf(input), abs: now.value.now, ci: null,
     s: {
       v: STATE_VERSION, rng: input.seed >>> 0, callCount: 0, step: 0,
       clock: { ...input.clock }, penalties: input.penalties.map((p) => ({ ...p })), score: { ...input.score },
       goaliePulled: input.goaliePulled, phase: { kind: "faceoff", dot: "centre" }, puck: copyVec(FACEOFF_DOTS.centre),
       carrier: { kind: "loose" }, ppSpots: placed.value, pkPos: [], justScored: false,
+      arrival: null, goalie: { y: 0, late: 0 },
       formation: input.settings.formation, formationSide: "left", log: [],
     },
   };
@@ -1072,21 +1120,30 @@ export function initRun(input: RunInput): Result<RunState> {
   return f.ok ? ok(m.s) : f;
 }
 
-/** Options for the current phase, each priced exactly as applyCall would sample it. O(C x (D + R + S)), C <= ~60. */
-export function legalCalls(state: RunState, input: RunInput): Result<CallOption[]> {
+/**
+ * Price `calls` (default: every legal call, in legalCalls order) without applying them, with the plan
+ * each would resolve by and the seconds left to the next clock boundary. O(C x (D + R + S)).
+ */
+export function priceCalls(state: RunState, input: RunInput, calls?: readonly Call[]): Result<{ view: RunState; priced: Evaluated[] }> {
   const gt = validateStatic(input);
   if (!gt.ok) return gt;
   const v = makeView(state, input, gt.value);
   if (!v.ok) return v;
-  const calls = candidates(v.value);
-  if (!calls.ok) return calls;
-  const out: CallOption[] = [];
-  for (const c of calls.value) {
+  const list = calls === undefined ? candidates(v.value) : ok(calls);
+  if (!list.ok) return list;
+  const priced: Evaluated[] = [];
+  for (const c of list.value) {
     const e = evaluate(v.value, c);
     if (!e.ok) return err(`pricing ${c.type}: ${e.error}`);
-    out.push(e.value.option);
+    priced.push(e.value);
   }
-  return ok(out);
+  return ok({ view: v.value.s, priced });
+}
+
+/** Options for the current phase, each priced exactly as applyCall would sample it. O(C x (D + R + S)), C <= ~60. */
+export function legalCalls(state: RunState, input: RunInput): Result<CallOption[]> {
+  const r = priceCalls(state, input);
+  return r.ok ? ok(r.value.priced.map((e) => e.option)) : r;
 }
 
 /**
@@ -1107,7 +1164,7 @@ export function applyCall(state: RunState, input: RunInput, call: Call, callInde
   const ev = evaluate(v.value, call);
   if (!ev.ok) return ev;
 
-  const m: Sim = { input, gt: gt.value, s: cloneState(v.value.s), abs: v.value.now, ci: callIndex };
+  const m: Sim = { input, gt: gt.value, kill: v.value.kill, s: cloneState(v.value.s), abs: v.value.now, ci: callIndex };
   m.s.callCount++;
   m.s.justScored = false;
   log(m, "call", { p: ev.value.option.p, detail: callDetail(call) });

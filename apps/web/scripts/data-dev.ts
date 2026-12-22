@@ -1,12 +1,12 @@
 /**
- * `pnpm data:dev`: put the SYNTHETIC dev fixtures into apps/web/public/data so `pnpm dev` has data
- * before the real pipeline export is synced. It builds a temp export dir from apps/web/dev-fixtures
+ * `pnpm data:dev`: put the SYNTHETIC dev fixtures into apps/web/public/data (e2e: public/data-e2e).
+ * `pnpm dev` and `pnpm build` sync the real export over public/data first; to run the app on the
+ * fixtures, start `pnpm exec next dev` in apps/web. It builds a temp export dir from apps/web/dev-fixtures
  * (drops the ".synthetic" file-name suffix, keeps the scenario's `"synthetic": true` marker) and runs
  * the real data-sync over it, so the files are validated and cross-checked like a real export.
  *
  * The marker is deliberate: apps/web "prebuild" (check-no-synthetic.ts, over public/) fails any
- * production build while this data is present. Delete public/data (or run `pnpm data:sync` with the
- * real export) before building.
+ * production build that would ship this data.
  *
  * Usage: node apps/web/scripts/data-dev.ts [--to <publicDataDir>]
  * Single-threaded CLI; no shared state. O(fixture bytes).
@@ -47,7 +47,7 @@ function main(argv: string[]): number {
       { stdio: "inherit" },
     );
     if (sync.status !== 0) return sync.status ?? 1;
-    console.log(`data-dev: SYNTHETIC data in ${outDir}. Production builds will refuse it; delete it before building.`);
+    console.log(`data-dev: SYNTHETIC data in ${outDir}. pnpm dev and pnpm build replace it with the real export when it is in public/data.`);
     return 0;
   } finally {
     rmSync(tmp, { recursive: true, force: true });

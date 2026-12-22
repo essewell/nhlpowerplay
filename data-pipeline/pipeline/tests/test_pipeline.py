@@ -221,7 +221,7 @@ class TestCuration(unittest.TestCase):
                 if m[key]:
                     mmss_to_seconds(m[key])
 
-    def test_mining_and_schedule(self):
+    def test_mining(self):
         segs = [{"game_id": 1, "game_type": 3, "period": 4, "start_t": 10, "end_t": 60, "pp_score": 2,
                  "pk_score": 2, "pp_remaining_s": 120, "outcome": "goal", "has_shifts": True},
                 {"game_id": 2, "game_type": 2, "period": 1, "start_t": 10, "end_t": 60, "pp_score": 0,
@@ -230,10 +230,6 @@ class TestCuration(unittest.TestCase):
                  "pk_score": 0, "pp_remaining_s": 10, "outcome": "no_goal", "has_shifts": True}]
         mined = scenarios.mine(segs)
         self.assertEqual([s["game_id"] for s in mined], [1, 2])     # 10 s PP excluded
-        from datetime import date
-        sched = scenarios.daily_schedule(["c1", "x"], ["x", "m1"], date(2026, 11, 1))
-        self.assertEqual([r["scenario_id"] for r in sched], ["c1", "x", "m1"])
-        self.assertEqual(sched[-1]["date"], "2026-11-03")
 
 
 class _Resp(io.BytesIO):

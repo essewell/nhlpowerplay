@@ -1,0 +1,127 @@
+/** The live table on a fake clock and a canvas that draws nothing: what is told to the play screen, and when. */
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import type { RunState } from "@powerplay/engine/sim-types.ts";
+import { applyCall } from "@powerplay/engine/sim.ts";
+import { pauses } from "../testing/pauses.ts";
+import { choreograph, stillScene, type ChoreoOpts, type Timeline } from "./choreo.ts";
+import { PLAIN } from "./kits.ts";
+import { StagePlayer } from "./player.ts";
+
+const FRAME_MS = 16;
+const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
+const real = new Map<string, unknown>();
+let queue: FrameRequestCallback[] = [];
+let now = 0;
+
+/** Every method exists and does nothing; a method's result is another one (a gradient takes stops, a text has a width). */
+const brush: unknown = new Proxy(() => brush, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 1 : brush), set: () => true });
+const canvas = (ctx: unknown): HTMLCanvasElement => ({ clientWidth: 366, clientHeight: 380, width: 0, height: 0, getContext: () => ctx }) as unknown as HTMLCanvasElement;
+
+beforeEach(() => {
+  queue = [];
+  now = 1000;
+  const fakes: Record<string, unknown> = {
+    document: { createElement: () => canvas(brush) },
+    window: { devicePixelRatio: 2 },
+    ResizeObserver: class { observe(): void {} disconnect(): void {} },
+    requestAnimationFrame: (f: FrameRequestCallback) => queue.push(f),
+    cancelAnimationFrame: () => { queue = []; },
+  };
+  for (const [k, v] of Object.entries(fakes)) { real.set(k, Reflect.get(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
+});
+afterEach(() => { for (const [k, v] of real) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); });
+
+function frames(ms: number): void {
+  for (let t = 0; t < ms; t += FRAME_MS) { now += FRAME_MS; const due = queue; queue = []; for (const f of due) f(now); }
+}
+
+/** One call of the fuzzed runs that ends in a goal, and one that does not. */
+function timeline(goal: boolean): { tl: Timeline; prev: RunState } {
+  for (const { snap } of pauses()) for (const o of snap.options) {
+    if (goal !== (o.call.type === "shoot")) continue;
+    const r = applyCall(snap.state, snap.input, o.call, snap.state.callCount);
+    if (!r.ok || (r.value.score.pp > snap.state.score.pp) !== goal) continue;
+    return { prev: snap.state, tl: choreograph(snap.state, r.value, r.value.log.slice(snap.state.log.length), OPTS) };
+  }
+  return assert.fail("no such call in the fuzzed runs");
+}
+
+function setUp(goal: boolean, reduced = false) {
+  const { tl, prev } = timeline(goal);
+  const told = { result: 0, replay: [] as boolean[], progress: [] as number[], done: false };
+  const p = new StagePlayer(canvas(brush), {
+    result: () => { told.result++; }, replay: (on) => { told.replay.push(on); }, progress: (k) => { told.progress.push(k); },
+  });
+  p.setReduced(reduced);
+  p.hold(stillScene(prev, OPTS, 1), { at: "bench" }, null);
+  frames(FRAME_MS * 2);
+  void p.play(tl).then(() => { told.done = true; });
+  return { p, tl, told };
+}
+const settle = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+test("play: progress climbs to 1, the outcome is told once and on time, then the table is at rest", async () => {
+  const { p, tl, told } = setUp(false);
+  assert.equal(p.playing, true);
+  frames(tl.result - FRAME_MS * 2);
+  assert.equal(told.result, 0, "not before it happens");
+  frames(tl.duration * 2);
+  await settle();
+  assert.deepEqual([told.result, told.done, p.playing, told.replay], [1, true, false, []]);
+  assert.equal(told.progress[told.progress.length - 1], 1);
+  assert.ok(told.progress.every((k, i) => k >= (told.progress[i - 1] ?? 0)), "clocks only run one way");
+});
+
+test("skip: first to the outcome, then to the end; the outcome is still told exactly once", async () => {
+  const { p, told } = setUp(false);
+  p.skip();
+  frames(FRAME_MS);
+  assert.deepEqual([told.result, p.playing], [1, true]);
+  p.skip();
+  frames(FRAME_MS);
+  await settle();
+  assert.deepEqual([told.result, told.done, p.playing], [1, true, false]);
+  p.skip();
+});
+
+test("a goal is replayed from behind the net, and a skip ends the replay", async () => {
+  const { p, tl, told } = setUp(true);
+  assert.ok(tl.replay !== null);
+  p.skip(); frames(FRAME_MS);
+  p.skip(); frames(FRAME_MS);
+  assert.deepEqual([told.replay, p.playing], [[true], true]);
+  p.skip();
+  await settle();
+  assert.deepEqual([told.replay, told.result, told.done], [[true, false], 1, true]);
+});
+
+test("reduced motion: the outcome shows at once, holds long enough to read, and nothing is replayed", async () => {
+  const { p, told } = setUp(true, true);
+  frames(FRAME_MS);
+  assert.equal(told.result, 1);
+  frames(300);
+  assert.equal(p.playing, true, "still on screen");
+  frames(1000);
+  await settle();
+  assert.deepEqual([told.done, told.replay, told.result], [true, [], 1]);
+});
+
+test("a page without a canvas context, and one that is torn down mid-call, never leave the run waiting", async () => {
+  const { tl } = timeline(false);
+  let results = 0;
+  await new StagePlayer(canvas(null), { result: () => { results++; } }).play(tl);
+  assert.equal(results, 1);
+  const { p, told } = setUp(false);
+  p.dispose();
+  await settle();
+  assert.equal(told.done, true);
+  assert.equal(queue.length, 0, "no frame left behind");
+});
+
+test("starting another call ends the first", async () => {
+  const { p, tl, told } = setUp(false);
+  void p.play(tl);
+  await settle();
+  assert.deepEqual([told.done, p.playing], [true, true]);
+});

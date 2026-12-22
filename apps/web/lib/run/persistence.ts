@@ -6,8 +6,10 @@
  *   powerplay.v1.endless.queue  QueueState  seed + how many scenarios were served (rebuilds EndlessQueue)
  *   powerplay.v1.daily.history  string[]    dates (YYYY-MM-DD, America/Vancouver) of finished Dailies, for the streak
  * A StoredRun is the replay key: (scenarioId, seed, formation, calls) -> sim.replay gives the exact state.
- * `formation` is the STARTING formation (RunInput.settings.formation); a run saved before formations existed has none and
- * replays with umbrella, which is what it was played with.
+ * `formation` is the STARTING formation (RunInput.settings.formation).
+ * RUN_VERSION goes up whenever the engine or its data would replay the same calls to a different run
+ * (replay-lock.test.ts catches the engine half). Older saves are refused with a reason; the play screen then starts
+ * fresh (plan.ts).
  *
  * Reads validate shape and return Result (a corrupt value is an explicit error, never a silent
  * default). Main thread only. All O(size of the value).
@@ -26,15 +28,17 @@ export const STORAGE_KEYS = {
   history: "powerplay.v1.daily.history",
 } as const;
 
+export const RUN_VERSION = 3;
+
 export interface StoredRun {
-  v: 1;
+  v: typeof RUN_VERSION;
   mode: Mode;
   /** Daily date the run started on (America/Vancouver); null for Endless. */
   date: string | null;
   scenarioId: string;
   seed: number;
-  /** Starting formation. Absent in runs saved before formations existed: read it with `storedFormation`. */
-  formation?: PpFormationName;
+  /** Starting formation. */
+  formation: PpFormationName;
   calls: Call[];
   /** true once the run reached its end: for Daily this is the "no second attempt" lock and the result. */
   ended: boolean;
@@ -69,7 +73,8 @@ function parseJson(raw: string, label: string): Result<unknown> {
 export function parseStoredRun(raw: unknown, mode: Mode): Result<StoredRun> {
   const label = STORAGE_KEYS.run(mode);
   if (!isRecord(raw)) return err(`${label}: not an object`);
-  if (raw.v !== 1) return err(`${label}: unsupported version ${String(raw.v)}`);
+  if (typeof raw.v === "number" && raw.v < RUN_VERSION) return err(`${label}: saved by an older version of the game, and it would not replay the same`);
+  if (raw.v !== RUN_VERSION) return err(`${label}: unsupported version ${String(raw.v)}`);
   if (raw.mode !== mode) return err(`${label}: mode is ${String(raw.mode)}`);
   const date = raw.date;
   if (date !== null && !(typeof date === "string" && isCalendarDate(date))) return err(`${label}: bad date`);
@@ -77,24 +82,19 @@ export function parseStoredRun(raw: unknown, mode: Mode): Result<StoredRun> {
   if (typeof raw.scenarioId !== "string" || !SCENARIO_ID_RE.test(raw.scenarioId)) return err(`${label}: bad scenarioId`);
   if (!isUint32(raw.seed)) return err(`${label}: bad seed`);
   if (typeof raw.ended !== "boolean") return err(`${label}: bad ended flag`);
-  if (raw.formation !== undefined && !isFormationName(raw.formation)) return err(`${label}: bad formation`);
+  if (!isFormationName(raw.formation)) return err(`${label}: bad formation`);
   const calls = raw.calls;
   if (!Array.isArray(calls) || calls.length > MAX_STORED_CALLS) return err(`${label}: bad calls`);
   for (const c of calls) {
     if (!isRecord(c) || typeof c.type !== "string" || !CALL_TYPES.has(c.type)) return err(`${label}: bad call`);
   }
   return ok({
-    v: 1, mode, date, scenarioId: raw.scenarioId, seed: raw.seed, formation: raw.formation ?? DEFAULT_FORMATION,
+    v: RUN_VERSION, mode, date, scenarioId: raw.scenarioId, seed: raw.seed, formation: raw.formation,
     calls: calls as Call[], ended: raw.ended,
   });
 }
 
-/** The formation a stored run starts with: its own, or umbrella for a run saved before formations existed. */
-export function storedFormation(run: Pick<StoredRun, "formation">): PpFormationName {
-  return run.formation ?? DEFAULT_FORMATION;
-}
-
-/** Last starting formation the player picked in `mode`; umbrella when none, unreadable or unknown. O(1). */
+/** Last starting formation the player picked in `mode`; the default when none, unreadable or unknown. O(1). */
 export function readFormationPref(store: KeyValueStore, mode: Mode): PpFormationName {
   const raw = store.get(STORAGE_KEYS.formation(mode));
   return isFormationName(raw) ? raw : DEFAULT_FORMATION;

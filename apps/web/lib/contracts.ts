@@ -7,8 +7,8 @@
  *   app/** screens                            -> consume only what is declared here
  *
  * Rules: every number shown comes from the engine (legalCalls / likelihood) or the export; no game
- * facts, years, names or percentages typed into UI code. No analytics. v1 has no backend: runs,
- * streaks and settings live in localStorage (docs/LAUNCH.md).
+ * facts, years, names or percentages typed into UI code. No analytics. Runs, streaks and
+ * settings live in localStorage (docs/LAUNCH.md); only a posted leaderboard score leaves the device (lib/leaderboard).
  */
 import type { CallOption, Call, GameType, RunState, RunInput, Phase } from "@powerplay/engine/sim-types.ts";
 import type { RatingFlag } from "@powerplay/engine/loader.ts";
@@ -19,6 +19,9 @@ export type Mode = "daily" | "endless";
 export interface ScenarioView {
   id: string;
   teams: { pp: string; pk: string };                    // abbreviations from the export
+  /** The season's first year (2024 = 2024-25) and which side was at home: what they wear. Optional so hand-built views keep compiling; without them both sides wear the plain set. */
+  season?: number;
+  home?: "pp" | "pk";
   score: { pp: number; pk: number };
   period: number;
   clockElapsedS: number;
@@ -67,6 +70,8 @@ export interface RunSnapshot {
   calls: Call[];             // applied calls, in order (persisted; replay key with seed)
   flags: RatingFlag[];       // loader fallbacks -> "League average" tags
   error: string | null;
+  /** Grade of the call that led to this snapshot; null when no call did (start, continue, resume, an ignored call). */
+  review: CallReview | null;
   busy: boolean;             // true while a CALL is in flight (disable buttons: edge 9)
 }
 
@@ -76,15 +81,44 @@ export interface RunControls {
   continue(): void;          // after a PP goal celebration
 }
 
-/** Step 5 owns grading; Step 4 renders this shape and stubs it. */
+/** Everything needed to redraw a pause in the film room (engine positions, feet). */
+export interface PauseStill {
+  phase: Phase["kind"];
+  ppSpots: RunState["ppSpots"];
+  pkPos: RunState["pkPos"];
+  puck: { x: number; y: number };
+  /** Where he stood and how late he was: often the reason a shot was worth taking. */
+  goalie: RunState["goalie"];
+  carrierId: number | null;
+}
+
+export type GradeWord = "best" | "close" | "costly" | "miss";
+
+/** One graded call. Values are net goal chance for the rest of the power play, in points (1 pt = 1%). */
+export interface CallReview {
+  callIndex: number;
+  grade: GradeWord;
+  call: Call;
+  best: Call;
+  valuePts: number;
+  bestPts: number;
+  /** bestPts - valuePts, never negative. */
+  lossPts: number;
+  /** The likelihood the player saw on the option they took. */
+  p: number;
+  clock: RunState["clock"];
+  still: PauseStill;
+}
+
+/** The finished run's report. `reviews` are in call order. */
 export interface GradeReport {
   status: "loading" | "error" | "empty" | "ready";
-  grades: { callIndex: number; grade: "best" | "close" | "costly" | "miss" }[] | null;
+  reviews: CallReview[];
+  /** 0-100 against simulated benches facing the same pauses; null when nothing was gradeable. */
   percentile: number | null;
-  looksLike: string | null;
-  approx: boolean;
-  /** Grader constant for the "Best call or within N pts" legend line. Optional until Step 5 supplies it; the legend then drops the phrase. */
-  bestThresholdPts?: number;
+  yourLossPts: number;
+  typicalLossPts: number;
+  benches: number;
 }
 
 /** lib/copy.ts: `t(key, vars?)`; unknown key -> throws in dev, returns the key in prod builds. */

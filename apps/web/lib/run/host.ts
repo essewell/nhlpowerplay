@@ -9,14 +9,18 @@
  *   host -> main: snapshot {RunSnapshot} after init and after EVERY event (even an ignored duplicate,
  *                 so the caller's `busy` always clears) | fatal {kind, message}
  * `formation` (intro only, before any call) rebuilds the run with another starting formation: it is part of the replay key.
- * Cost: one legalCalls() per paused snapshot, O(C x (D + R + S)); one applyCall per call.
+ * Grading: once a pause is posted, its options are valued (tens of ms) while the player thinks; the call made there is
+ * graded from that and the review rides on the next snapshot. A call that arrives early waits its turn behind it.
+ * Cost: one legalCalls() per paused snapshot, O(C x (D + R + S)); one evaluatePause and one applyCall per call.
  */
+import { evaluatePause, type PauseEval } from "@powerplay/engine/grader.ts";
 import { runMachine } from "@powerplay/engine/machine.ts";
 import { legalCalls, replay } from "@powerplay/engine/sim.ts";
-import type { Call, CallOption, PpFormationName, RunInput } from "@powerplay/engine/sim-types.ts";
+import type { Call, CallOption, PpFormationName, RunInput, RunState } from "@powerplay/engine/sim-types.ts";
 import { createActor, type Actor } from "xstate";
-import type { Mode, RunSnapshot } from "../contracts.ts";
+import type { CallReview, Mode, RunSnapshot } from "../contracts.ts";
 import { V1_LOAD_OPTS, type DataSource } from "../data.ts";
+import { reviewCall } from "../grade/review.ts";
 import { toScenarioView } from "../view.ts";
 
 export interface RunInit {
@@ -54,6 +58,22 @@ const CALL_STATES: ReadonlySet<MachineState> = new Set(["faceoffCall", "zoneEntr
 export type CreateResult = { ok: true; value: RunHost } | { ok: false; kind: FatalKind; error: string };
 
 type RunActor = Actor<typeof runMachine>;
+type Pause = { state: RunState; ev: PauseEval };
+
+/** Every option at a pause, valued. null and a warning when it cannot be: a run goes on without its grade. */
+export function valuePause(state: RunState, input: RunInput): Pause | null {
+  let why: string;
+  try {
+    const ev = evaluatePause(state, input);
+    if (ev.ok) return { state, ev: ev.value };
+    why = ev.error;
+  } catch (e) {
+    // Even a bug in the grader must not end the run (an escaped throw is fatal in HostRunner).
+    why = e instanceof Error ? e.message : String(e);
+  }
+  console.warn(`PowerPlay: call ${state.callCount} will not be graded: ${why}`);
+  return null;
+}
 
 export class RunHost {
   private readonly actor: RunActor;
@@ -61,6 +81,8 @@ export class RunHost {
   private readonly loaded: { flags: RunSnapshot["flags"]; scenario: RunSnapshot["scenario"] };
   private readonly emit: (m: FromHost) => void;
   private readonly calls: Call[];
+  /** The pause on screen and what each option there is worth; null while play runs, or when grading failed. */
+  private pause: Pause | null = null;
 
   private constructor(
     init: RunInit,
@@ -98,27 +120,47 @@ export class RunHost {
     return { ok: true, value: host };
   }
 
-  /** Handle one non-init message; always answers with a snapshot. O(applyCall). */
+  /** Handle one non-init message; always answers with a snapshot. O(applyCall + evaluatePause). */
   handle(msg: Exclude<ToHost, { type: "init" | "formation" }>): void {
+    let review: CallReview | null = null;
     switch (msg.type) {
       case "start":
         this.actor.send({ type: "START" });
         break;
       case "call":
         this.actor.send({ type: "CALL", call: msg.call, callIndex: msg.callIndex });
-        this.recordCall(msg.call);
+        if (this.recordCall(msg.call)) review = this.gradeCall(msg.call);
         break;
       case "continue":
         this.actor.send({ type: "CONTINUE" });
         break;
     }
-    this.emit({ type: "snapshot", snapshot: this.snapshot() });
+    this.publish(review);
+  }
+
+  /** Post the snapshot first, then value the pause it shows: the player never waits for the grader to see the ice. */
+  private publish(review: CallReview | null): void {
+    const snapshot = this.snapshot(review);
+    this.emit({ type: "snapshot", snapshot });
+    if (!CALL_STATES.has(snapshot.machineState)) this.pause = null;
+    else if (this.pause?.ev.callIndex !== snapshot.state.callCount) {
+      this.pause = valuePause(snapshot.state, snapshot.input);
+    }
+  }
+
+  /** The grade of the call just applied, from the pause it was made at. null (and a warning) when it has none. O(options). */
+  private gradeCall(call: Call): CallReview | null {
+    if (this.pause === null) return null;
+    const r = reviewCall(this.pause.ev, this.pause.state, call);
+    if (r.ok) return r.value.review;
+    console.warn(`PowerPlay: call ${this.pause.ev.callIndex} was not graded: ${r.error}`);
+    return null;
   }
 
   /** Auto-START a resumed run (it already passed the intro) and publish the first snapshot. */
   ready(): void {
     if (this.calls.length > 0) this.actor.send({ type: "START" });
-    this.emit({ type: "snapshot", snapshot: this.snapshot() });
+    this.publish(null);
   }
 
   stop(): void {
@@ -135,12 +177,13 @@ export class RunHost {
   }
 
   /** Append the call only if the machine really applied it (duplicates and errors leave callCount alone). */
-  private recordCall(call: Call): void {
-    const applied = this.actor.getSnapshot().context.state.callCount;
-    if (applied === this.calls.length + 1) this.calls.push(call);
+  private recordCall(call: Call): boolean {
+    const applied = this.actor.getSnapshot().context.state.callCount === this.calls.length + 1;
+    if (applied) this.calls.push(call);
+    return applied;
   }
 
-  snapshot(): RunSnapshot {
+  snapshot(review: CallReview | null = null): RunSnapshot {
     const snap = this.actor.getSnapshot();
     const { input, state, error } = snap.context;
     const value = typeof snap.value === "string" ? snap.value : "";
@@ -164,6 +207,7 @@ export class RunHost {
       calls: [...this.calls],
       flags: this.loaded.flags,
       error: error ?? optionsError,
+      review,
       busy: false,
     };
   }

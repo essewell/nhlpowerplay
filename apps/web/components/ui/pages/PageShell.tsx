@@ -1,29 +1,35 @@
 import type { ReactNode } from "react";
-import { BackButton } from "../BackButton.tsx";
+import { SiteHeader } from "../SiteHeader.tsx";
 
-/** v2 static-page shell: 390 column, back button + h1 (Barlow 700 28 uppercase), 20 px gap between blocks. */
+/** Static page: the title on the near boards, then one readable column. */
 export function PageShell({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-[390px] flex-col gap-5 px-4 pb-6 pt-[18px]">
-      <div className="flex items-center gap-3">
-        <BackButton href="/" />
-        <h1 className="m-0 font-display text-[28px] font-bold uppercase tracking-[0.04em]">{title}</h1>
-      </div>
-      {children}
-    </main>
+    <>
+      <SiteHeader />
+      <main className="flex w-full flex-col">
+        <div className="boards relative">
+          <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:py-9">
+            <h1 className="type-wide m-0 text-[clamp(34px,8vw,64px)]">{title}</h1>
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-6 lg:pt-12">
+          <div className="flex max-w-[66ch] flex-col gap-9">{children}</div>
+        </div>
+      </main>
+    </>
   );
 }
 
-/** Small uppercase section heading (12/600, tracking 0.08em, muted). */
-export function SectionHeading({ id, children }: { id?: string; children: ReactNode }) {
+/** Heading plus its text. */
+export function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <h2 id={id} className="m-0 text-xs font-semibold uppercase tracking-[0.08em] text-text-muted">
+    <section id={id} className="flex flex-col gap-2.5">
+      <h2 className="type-wide m-0 text-[22px] leading-[1.12] lg:text-[26px]">{title}</h2>
       {children}
-    </h2>
+    </section>
   );
 }
 
-/** Body paragraph on the page ground (15/1.55, text-soft). */
 export function Prose({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-[15px] leading-[1.55] text-text-soft [text-wrap:pretty]">{children}</p>;
+  return <p className="m-0 text-[17px] leading-[1.55]">{children}</p>;
 }

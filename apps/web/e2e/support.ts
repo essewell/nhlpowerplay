@@ -28,7 +28,7 @@ export function fixtureScenario(): FixtureScenario {
   return { id: raw.id, pp: raw.pp.abbrev, pk: raw.pk.abbrev };
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Anchored RegExp for a copy template with each `{var}` replaced by `.+?`. */
 export function copyRegex(template: string, flags = ""): RegExp {
@@ -60,4 +60,4 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
   expect(await axeViolations(page), "axe violations").toEqual([]);
 }
 
-export const STATIC_PATHS = ["/how-it-works", "/about", "/privacy", "/terms"] as const;
+export const STATIC_PATHS = ["/leaderboard", "/how-it-works", "/about", "/privacy", "/terms"] as const;

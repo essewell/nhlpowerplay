@@ -1,20 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { meterPercent, nextTabIndex, splitTemplate } from "../components/ui/logic.ts";
+import { nextTabIndex } from "../components/ui/logic.ts";
 import { cx } from "../components/ui/cx.ts";
+import { COPY } from "./copy.ts";
 import { formatLegalDate, isProductionDeploy, SITE_CONFIG } from "./site.ts";
-
-test("meterPercent: clamps to 0..100 and rounds", () => {
-  assert.equal(meterPercent(0), 0);
-  assert.equal(meterPercent(1), 100);
-  assert.equal(meterPercent(0.126), 13);
-  assert.equal(meterPercent(-0.5), 0);
-  assert.equal(meterPercent(7), 100);
-});
-
-test("meterPercent: non-finite input draws an empty meter", () => {
-  for (const bad of [Number.NaN, Infinity, -Infinity]) assert.equal(meterPercent(bad), 0);
-});
 
 test("nextTabIndex: arrows wrap, Home and End jump", () => {
   assert.equal(nextTabIndex(0, "ArrowRight", 4), 1);
@@ -37,36 +26,23 @@ test("nextTabIndex: a single tab stays put", () => {
   assert.equal(nextTabIndex(0, "ArrowLeft", 1), 0);
 });
 
-test("splitTemplate: slots become parts, other braces stay text", () => {
-  assert.deepEqual(splitTemplate("Questions: {contactEmail}", ["contactEmail"]), [
-    { text: "Questions: " },
-    { slot: "contactEmail" },
-  ]);
-  assert.deepEqual(splitTemplate("Last updated: {date} / {other}", ["date"]), [
-    { text: "Last updated: " },
-    { slot: "date" },
-    { text: " / {other}" },
-  ]);
-  assert.deepEqual(splitTemplate("no slots", ["date"]), [{ text: "no slots" }]);
-  assert.deepEqual(splitTemplate("", ["date"]), []);
-  assert.deepEqual(splitTemplate("{a}{a}", ["a"]), [{ slot: "a" }, { slot: "a" }]);
-});
-
 test("cx drops falsy parts", () => {
   assert.equal(cx("a", false, null, undefined, "b"), "a b");
   assert.equal(cx(), "");
 });
 
-test("formatLegalDate: valid ISO formats, null/garbage give null (placeholder shown)", () => {
+test("formatLegalDate: valid ISO formats, null/garbage give null", () => {
   assert.equal(formatLegalDate(null), null);
   assert.equal(formatLegalDate("not a date"), null);
   assert.equal(formatLegalDate("2026-13-45"), null);
   assert.match(formatLegalDate("2026-03-05") ?? "", /March/);
 });
 
-test("SITE_CONFIG ships unset so the legal pages show visible TODOs (LAUNCH go/no-go)", () => {
-  assert.equal(SITE_CONFIG.contactEmail, null);
-  assert.equal(SITE_CONFIG.legalUpdated, null);
+test("the legal pages carry a real date and no unfilled slot", () => {
+  assert.notEqual(formatLegalDate(SITE_CONFIG.legalUpdated), null);
+  const legal = Object.entries(COPY).filter(([k]) => /^(privacy|terms)\./.test(k));
+  assert.ok(legal.length > 20);
+  for (const [k, v] of legal) assert.deepEqual(v.match(/\{\w+\}/g), k.endsWith(".updated") ? ["{date}"] : null, k);
 });
 
 test("isProductionDeploy matches next.config.ts: only unset or production indexes", () => {

@@ -1,0 +1,2 @@
+# Only names the folder for the Supabase CLI. Nothing here changes a hosted project unless someone runs `supabase config push`: do not.
+project_id = "powerplay"

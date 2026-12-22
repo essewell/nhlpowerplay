@@ -19,6 +19,8 @@ from unittest.mock import patch
 
 from pipeline import build, config, ratings, scenarios
 from pipeline.nhl_client import FetchError, NhlClient, SchemaError
+from pipeline.parse import parse_events, parse_header, parse_situation
+from pipeline.segments import build_segments
 from pipeline.tests.test_pipeline import (HOME, AWAY, FakeClient, _probe_pbp, _ProbeFakeClient, play,
                                           synthetic_game)
 
@@ -377,7 +379,9 @@ class TestShiftlessGameEndToEnd(unittest.TestCase):
                 with conn:
                     conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)",
                                  ("2016030153-p4-0044", "mined", 1.0, "{}"))      # old zero-length pick
-                    conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)", ("curated-x", "curated", 0.0, "{}"))
+                    conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)", ("curated-x", "curated", 0.0, json.dumps(
+                        {"id": "curated-x", "game": {"nhl_game_id": 2023030111}, "pp": {"abbrev": "AAA"}, "pk": {"abbrev": "BBB"},
+                         "state": {"period": 1, "clock_elapsed_s": 0, "score": {"pp": 0, "pk": 0}}})))
                 with contextlib.redirect_stdout(io.StringIO()), patch.object(config, "ROOT", Path(d)):
                     self.assertEqual(build.cmd_schedule(conn, date(2026, 11, 1), NhlClient(cache_dir=Path(d), offline=True)), 0)
                 left = {sid for (sid,) in conn.execute("SELECT scenario_id FROM scenarios")}
@@ -563,6 +567,51 @@ class TestEraCoverage(unittest.TestCase):
             build.era_coverage({}, {"data": []})
         with self.assertRaises(SchemaError):
             build.era_coverage(_probe_pbp(1), {})
+
+
+class PlayoffBracketFallbackTest(unittest.TestCase):
+    def test_bracket_used_when_listing_fails_for_playoffs_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = NhlClient(cache_dir=Path(tmp), offline=True)
+            _write_cache(c, config.WEB_BASE + config.PLAYOFF_CAROUSEL_PATH.format(season="20192020"),
+                         {"rounds": [{"series": [{"seriesLetter": "A"}]}]})
+            _write_cache(c, config.WEB_BASE + config.PLAYOFF_SERIES_PATH.format(season="20192020", letter="a"),
+                         {"games": [{"id": 2019030111, "gameState": "OFF"}, {"id": 2019030117, "gameState": "FUT"}]})
+            ids = build._game_ids(c, ["20192020"], [3])
+            self.assertEqual(ids, sorted([*config.PLAYOFF_ROUND_ROBIN_IDS["20192020"], 2019030111]))
+            with self.assertRaises(FetchError):
+                c.games_for_season("20192020", 2)
+
+
+class EmptyNetStrengthTest(unittest.TestCase):
+    def test_extra_attacker_on_either_side_is_ignored(self):
+        self.assertTrue(parse_situation("1550").is_power_play(is_home=False))   # PK pulled its goalie
+        for code, is_home in (("1560", True), ("1560", False), ("0651", False), ("1551", True)):
+            self.assertFalse(parse_situation(code).is_power_play(is_home=is_home), (code, is_home))
+
+
+class LateCloseTest(unittest.TestCase):
+    def _segment(self, closing_code, closing_kind, *extra):
+        pbp = synthetic_game()
+        pbp["plays"] = [play(1, "penalty", 1, "05:00", "1551", eventOwnerTeamId=AWAY, committedByPlayerId=202,
+                             typeCode="MIN", duration=2),
+                        play(2, "faceoff", 1, "05:00", "1451", eventOwnerTeamId=HOME),
+                        *extra,
+                        play(9, closing_kind, 1, "07:30", closing_code, eventOwnerTeamId=HOME,
+                             scoringPlayerId=102, homeScore=1, awayScore=0, xCoord=70, yCoord=0)]
+        header = parse_header(pbp)
+        return build_segments(header, parse_events(pbp, header))[0]
+
+    def test_late_logged_close_is_clipped_to_penalty_expiry(self):
+        self.assertEqual(self._segment("1551", "faceoff").end_t, 420)
+
+    def test_event_on_the_expiry_second_still_clips(self):
+        at_expiry = play(3, "takeaway", 1, "07:00", "1451", eventOwnerTeamId=HOME)
+        self.assertEqual(self._segment("1551", "faceoff", at_expiry).end_t, 420)
+
+    def test_goal_after_expiry_is_not_a_power_play_goal(self):
+        seg = self._segment("1551", "goal")
+        self.assertEqual((seg.outcome, seg.end_t, seg.scorer_id, seg.shots), ("no_goal", 420, None, []))
 
 
 if __name__ == "__main__":

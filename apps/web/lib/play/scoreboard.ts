@@ -1,12 +1,10 @@
 /**
- * Clock and scoreboard text for the decision pause. Pure over the run snapshot; no DOM, no clock.
- * Everything comes from the engine clock helpers (absS, ppEndS, strengthOf): the UI invents no time.
+ * The scoreboard's clocks. Pure; everything comes from the engine clock helpers (absS, ppEndS): the UI invents no time.
  * Complexity: O(period + K^3) for K penalties (ppEndS), K <= 4.
  */
-import { absS, periodLengthS, ppEndS, strengthOf } from "@powerplay/engine/clock.ts";
+import { absS, periodLengthS, ppEndS } from "@powerplay/engine/clock.ts";
 import { err, ok, type Result } from "@powerplay/engine/result.ts";
-import type { Clock, GameType, Penalty, Strength } from "@powerplay/engine/sim-types.ts";
-import type { RunSnapshot } from "../contracts.ts";
+import type { Clock, GameType, Penalty } from "@powerplay/engine/sim-types.ts";
 
 const SECONDS_PER_MINUTE = 60;
 const CLOCK_PLACEHOLDER = "--:--";
@@ -39,32 +37,4 @@ export function ppRemainingS(
   if (!now.ok) return now;
   const end = ppEndS(penalties);
   return ok(end === null ? null : Math.max(0, end - now.value));
-}
-
-export interface ScoreboardModel {
-  periodNumber: number;
-  /** Time left in the period, "m:ss". */
-  periodClock: string;
-  /** Time left on the power play, "m:ss"; null when the advantage is over. */
-  ppClock: string | null;
-  strength: Strength;
-  score: { pp: number; pk: number };
-}
-
-/** Everything the scoreboard prints. Errors (bad clock, impossible penalties) are returned, not thrown. */
-export function scoreboardModel(s: Pick<RunSnapshot, "state" | "input">): Result<ScoreboardModel> {
-  const { state, input } = s;
-  const left = periodClockLeftS(state.clock, input.gameType);
-  if (!left.ok) return left;
-  const pp = ppRemainingS(state.penalties, state.clock, input.gameType);
-  if (!pp.ok) return pp;
-  const strength = strengthOf(state.penalties, state.goaliePulled, state.clock.period, input.gameType);
-  if (!strength.ok) return strength;
-  return ok({
-    periodNumber: state.clock.period,
-    periodClock: formatClock(left.value),
-    ppClock: pp.value === null ? null : formatClock(pp.value),
-    strength: strength.value,
-    score: { pp: state.score.pp, pk: state.score.pk },
-  });
 }

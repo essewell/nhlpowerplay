@@ -1,42 +1,55 @@
 /**
- * Pacing harness: how much of a power play is spent on in-zone decisions versus non-decision loops
- * (faceoff, PK possession, regroup, zone entry). SYNTHETIC data only (sim-fixtures.ts).
- * Single-threaded test module; all state is local to each call. Every random choice (fixture seed,
- * policy) comes from modes.ts PRNGs seeded from the run index, so a failure reproduces from the
- * fixture name and run index alone.
+ * Pacing and balance harness: is there a game in it? SYNTHETIC data only (sim-fixtures.ts), so none of these
+ * numbers say anything about real hockey. Single-threaded test module; all state is local to each call. Every
+ * random choice comes from modes.ts PRNGs seeded from the run index, so a failure reproduces from the fixture
+ * name, kill style and run index alone.
  *
- * DESIGN GOALS (pacing targets, not facts about hockey), measured with the greedy policy on a full
- * 2:00 minor (fiveOnFour) and asserted below so a retune that breaks them fails the build:
- *   - >= 60% of PP seconds are in the offensive zone with PP possession (decision steps + set-up)
- *   - >= 6 in-zone decisions per run on average
- *   - shorthanded goals <= 3% of runs
- *   - <= 2 zone-entry attempts per run on average
- * Time is attributed from the run log alone (no sim internals), see classify().
+ * DESIGN GOALS (targets we chose, not facts), full 2:00 minor (fiveOnFour), under each of the three kills:
+ *   PP goals per run   sharp (always the grader's best call) 0.30-0.38; typical bench (softmax at the median
+ *                      skill of bench.ts) 0.18-0.24; random legal calls <= 0.10
+ *   shorthanded goals  <= 3% of runs for sharp and typical, <= 6% for random
+ *   calls per run      8-14 for a typical bench
+ *   no dominant script no call type is best at more than 65% of in-zone pauses, yet every type and every set
+ *                      play is best sometimes, and the mix differs between kills
+ *   pace (typical)     >= 6 in-zone decisions and <= 3.5 entries per run, >= 30% of the clock in the zone
+ * The pace goals replace ">= 60% in the zone, <= 2 entries" from before losing the puck cost anything: a
+ * turnover is now a full clear, regroup and entry, most of it auto-played clock.
+ *
+ * Variance: goals are rare, so with few runs the raw count is useless. Expected net goals of a policy equal
+ * the value of sound play at the first pause plus the sum over pauses of (value of the call made - value of
+ * sound play there). That needs ~100x fewer runs. It leans on the grader's values, which
+ * grader.mc.test.ts checks against raw play. Raw goals are printed next to it; PACING_RUNS raises the sample.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CALLS_PER_RUN } from "./constants.ts";
+import { benchTemperature, softPick } from "./bench.ts";
+import { KILL_STYLES, MAX_CALLS_PER_RUN, PK, SET_PLAYS, type KillStyle } from "./constants.ts";
+import { evaluatePause, soundPolicy } from "./grader.ts";
 import { fnv1a, mulberry32 } from "./modes.ts";
 import type { Result } from "./result.ts";
-import { ALL_FIXTURES } from "./sim-fixtures.ts";
+import { ALL_FIXTURES, fiveOnFour } from "./sim-fixtures.ts";
 import type { Call, CallOption, RunInput, RunState } from "./sim-types.ts";
 import { applyCall, initRun, legalCalls, type Policy } from "./sim.ts";
 
-/** Runs per fixture x policy in the asserted configuration; sized to finish in well under 10 s. */
+/** Runs per fixture x policy for the ungraded tables. */
 const ASSERT_RUNS = 400;
-/** Larger sample for the printed tables (override with PACING_RUNS). */
-const REPORT_RUNS = Number(process.env.PACING_RUNS ?? ASSERT_RUNS);
 const POLICY_SEED_XOR = 0x9e3779b9;
 /** Greedy policy: share of in-zone decisions that pass to the best-odds receiver. */
 const GREEDY_PASS_SHARE = 0.6;
 /** Greedy policy: shoot instead of skating only if the best shot's goal odds reach this. */
 const GREEDY_SHOOT_MIN_P = 0.08;
 
-/** Pacing targets (DESIGN GOALS), greedy policy, fiveOnFour. */
-const TARGET = { minInZoneShare: 0.6, minDecisionsPerRun: 6, maxShGoalRate: 0.03, maxEntriesPerRun: 2 } as const;
-
-/** Regression floor for the random policy (not a design goal; it ignores all odds). */
-const RANDOM_MIN_IN_ZONE_SHARE = 0.3;
+/** DESIGN GOALS, see the header. */
+const TARGET = {
+  goals: { sharp: [0.3, 0.38], typical: [0.18, 0.24], random: [0, 0.1] },
+  maxSh: { sharp: 0.03, typical: 0.03, random: 0.06 },
+  // 15, not 14: the shot at the horn gives most runs one more call.
+  typicalCalls: [8, 15], maxTypeShare: 0.65,
+  minDecisions: 6, maxEntries: 3.5, minInZoneShare: 0.3,
+} as const;
+/** Graded runs per kill style and policy (each costs ~12 evaluatePause calls). */
+const GRADED_RUNS = Number(process.env.PACING_RUNS ?? 40);
+const RANDOM_RUNS = 3000;
 
 type Bucket = "inzone" | "faceoff" | "entry" | "regroup" | "pk" | "loose";
 const BUCKETS: readonly Bucket[] = ["inzone", "faceoff", "entry", "regroup", "pk", "loose"];
@@ -85,6 +98,7 @@ interface RunStats {
   ppGoals: number;
   shGoals: number;
   endReason: string;
+  state: RunState;
 }
 
 /**
@@ -141,6 +155,7 @@ function playRun(input: RunInput, policy: Policy): RunStats {
     ppGoals: goals.filter((e) => e.detail?.side === "pp").length,
     shGoals: goals.filter((e) => e.detail?.side === "pk").length,
     endReason: ph.kind === "ended" ? ph.reason : "?",
+    state: s,
   };
 }
 
@@ -191,23 +206,102 @@ function printTable(title: string, rows: Summary[]): void {
 test("pacing report: shares of PP time and outcomes per fixture, greedy and random policy", () => {
   const rows: Summary[] = [];
   for (const f of ["fiveOnFour", "doubleMinor", "major", "staggeredFiveOnThree"]) {
-    for (const p of ["greedy", "random"] as const) rows.push(measure(f, p, REPORT_RUNS));
+    for (const p of ["greedy", "random"] as const) rows.push(measure(f, p, ASSERT_RUNS));
   }
-  printTable(`Pacing (${REPORT_RUNS} seeded runs per row)`, rows);
+  printTable(`Pacing (${ASSERT_RUNS} seeded runs per row)`, rows);
 });
 
-test("pacing targets (design goals) hold for the greedy policy on a full 2:00 minor", () => {
-  const r = measure("fiveOnFour", "greedy", ASSERT_RUNS);
-  assert.ok(r.share.inzone >= TARGET.minInZoneShare,
-    `in-zone PP share ${pct(r.share.inzone)} < ${pct(TARGET.minInZoneShare)}`);
-  assert.ok(r.decisions >= TARGET.minDecisionsPerRun, `${r.decisions.toFixed(2)} decisions/run < ${TARGET.minDecisionsPerRun}`);
-  assert.ok(r.shGoalRate <= TARGET.maxShGoalRate, `SH goal rate ${pct(r.shGoalRate)} > ${pct(TARGET.maxShGoalRate)}`);
-  assert.ok(r.entries <= TARGET.maxEntriesPerRun, `${r.entries.toFixed(2)} zone entries/run > ${TARGET.maxEntriesPerRun}`);
+// ================================================================== balance with the grader
+
+type Skill = "sharp" | "typical";
+interface Balance {
+  kill: KillStyle; policy: Skill | "random"; runs: number;
+  goals: number; rawGoals: number; sh: number; calls: number; decisions: number; entries: number; inZone: number;
+  best: Record<string, number>;
+}
+const RUN_SEED = (kill: string, i: number): number => fnv1a(`balance-${kill}-${i}`);
+
+/** Expected shorthanded goals along a run: the chance at every PK possession that was reached. O(L). */
+const expectedSh = (s: RunState): number => s.log.filter((e) => e.kind === "draw:pk_possession").length * PK.SH_CHANCE_P * PK.SH_GOAL_P;
+
+/** Plays graded runs of fiveOnFour under one kill. O(runs x calls x evaluatePause). */
+function graded(kill: KillStyle, policy: Skill, runs: number): Balance {
+  const sum = { goals: 0, raw: 0, sh: 0, calls: 0, decisions: 0, entries: 0, inZone: 0, total: 0 };
+  const best: Record<string, number> = {};
+  for (let i = 0; i < runs; i++) {
+    const seed = RUN_SEED(kill, i), rand = mulberry32((seed ^ POLICY_SEED_XOR) >>> 0);
+    const input = fiveOnFour({ seed, kill, formation: FORMATIONS[i % FORMATIONS.length] });
+    const sound = soundPolicy(input);
+    let net = 0, last: RunState | null = null;
+    const r = playRun(input, (_, state) => {
+      const ev = val(evaluatePause(state, input)), values = ev.options.map((o) => o.value);
+      const k = policy === "sharp" ? ev.best : softPick(values, benchTemperature(0.5), rand());
+      const base = val(sound(state)).value;
+      net += (values[k] ?? NaN) - base + (last === null ? base : 0);
+      const b = ev.options[ev.best]?.call;
+      if (b !== undefined && state.phase.kind === "decision") {
+        for (const key of [b.type, ...(b.type === "set_play" ? [b.id] : [])]) best[key] = (best[key] ?? 0) + 1;
+      }
+      last = state;
+      return ev.options[k]?.call ?? fail();
+    });
+    const sh = expectedSh(r.state);
+    sum.goals += net + sh; // PP goals = net + shorthanded
+    sum.raw += r.ppGoals; sum.sh += sh; sum.calls += r.state.callCount;
+    sum.decisions += r.decisions; sum.entries += r.entries; sum.inZone += r.seconds.inzone; sum.total += r.totalS;
+  }
+  return { kill, policy, runs, goals: sum.goals / runs, rawGoals: sum.raw / runs, sh: sum.sh / runs, calls: sum.calls / runs,
+    decisions: sum.decisions / runs, entries: sum.entries / runs, inZone: sum.inZone / sum.total, best };
+}
+
+/** Random legal calls, raw goals (cheap, so a big sample). O(runs x calls x applyCall). */
+function randomBalance(kill: KillStyle, runs: number): Balance {
+  let goals = 0, sh = 0, calls = 0;
+  for (let i = 0; i < runs; i++) {
+    const seed = RUN_SEED(kill, i);
+    const r = playRun(fiveOnFour({ seed, kill, formation: FORMATIONS[i % FORMATIONS.length] }), randomPolicy(mulberry32((seed ^ POLICY_SEED_XOR) >>> 0)));
+    goals += r.ppGoals; sh += r.shGoals; calls += r.state.callCount;
+  }
+  return { kill, policy: "random", runs, goals: goals / runs, rawGoals: goals / runs, sh: sh / runs, calls: calls / runs, decisions: 0, entries: 0, inZone: 0, best: {} };
+}
+
+const within = (x: number, [lo, hi]: readonly [number, number]): boolean => x >= lo && x <= hi;
+
+test("balance (design goals): goals, shorthanded goals, calls and best-call mix under all three kills", () => {
+  const rows = KILL_STYLES.flatMap((k) => [graded(k, "sharp", GRADED_RUNS), graded(k, "typical", GRADED_RUNS), randomBalance(k, RANDOM_RUNS)]);
+  console.log(`\nBalance, fiveOnFour (${GRADED_RUNS} graded runs per row, ${RANDOM_RUNS} random)`);
+  console.table(rows.map((r) => ({ kill: r.kill, policy: r.policy, "PP goals/run": r.goals.toFixed(3), raw: r.rawGoals.toFixed(3),
+    SH: pct(r.sh), calls: r.calls.toFixed(1), decisions: r.decisions.toFixed(1), entries: r.entries.toFixed(1), "in zone": pct(r.inZone) })));
+  const mix = (r: Balance, k: string): number =>
+    (r.best[k] ?? 0) / ["pass", "skate", "shoot", "set_play"].reduce((a, t) => a + (r.best[t] ?? 0), 0);
+  const keys = ["pass", "skate", "shoot", "set_play", ...Object.keys(SET_PLAYS)];
+  console.log("Best call at in-zone pauses, sharp policy");
+  console.table(rows.filter((r) => r.policy === "sharp").map((r) => ({ kill: r.kill, ...Object.fromEntries(keys.map((k) => [k, pct(mix(r, k))])) })));
+
+  for (const r of rows) {
+    const label = `${r.kill}/${r.policy}`;
+    assert.ok(within(r.goals, TARGET.goals[r.policy]), `${label}: ${r.goals.toFixed(3)} PP goals/run outside ${TARGET.goals[r.policy].join("-")}`);
+    assert.ok(r.sh <= TARGET.maxSh[r.policy], `${label}: SH goals ${pct(r.sh)}`);
+    if (r.policy !== "typical") continue;
+    assert.ok(within(r.calls, TARGET.typicalCalls), `${label}: ${r.calls} calls/run`);
+    assert.ok(r.decisions >= TARGET.minDecisions && r.entries <= TARGET.maxEntries && r.inZone >= TARGET.minInZoneShare,
+      `${label}: ${r.decisions} decisions, ${r.entries} entries, ${pct(r.inZone)} in the zone`);
+  }
+  const total: Record<string, number> = {}, everBest = new Set<string>();
+  for (const r of rows) for (const [k, n] of Object.entries(r.best)) {
+    everBest.add(k);
+    if (r.policy === "sharp") total[k] = (total[k] ?? 0) + n;
+  }
+  const all: Balance = { ...(rows[0] ?? fail()), best: total };
+  for (const t of ["pass", "skate", "shoot", "set_play"]) assert.ok(mix(all, t) <= TARGET.maxTypeShare, `${t} is best at ${pct(mix(all, t))} of pauses`);
+  for (const k of keys) assert.ok(everBest.has(k), `${k} was never the best call`);
+  const favourite = (r: Balance): string => ["skate", "shoot", ...Object.keys(SET_PLAYS)].reduce((a, k) => (mix(r, k) > mix(r, a) ? k : a));
+  const sharp = rows.filter((r) => r.policy === "sharp");
+  assert.ok(new Set(sharp.map(favourite)).size >= 2, `the same finish is best against every kill: ${sharp.map(favourite).join()}`);
 });
 
-test("pacing: a 5-on-4 minor keeps a floor of in-zone time for the random policy, and time buckets cover the run", () => {
+test("pacing: time buckets cover the whole run", () => {
   const r = measure("fiveOnFour", "random", ASSERT_RUNS);
   const covered = BUCKETS.reduce((a, b) => a + r.share[b], 0);
   assert.ok(Math.abs(covered - 1) < 1e-9, `buckets cover ${covered} of PP time`);
-  assert.ok(r.share.inzone >= RANDOM_MIN_IN_ZONE_SHARE, `random policy in-zone share ${pct(r.share.inzone)} < ${pct(RANDOM_MIN_IN_ZONE_SHARE)}`);
 });

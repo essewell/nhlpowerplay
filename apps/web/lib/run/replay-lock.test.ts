@@ -1,0 +1,37 @@
+/**
+ * A saved run is only its calls (persistence.ts), so any change to the engine's odds or clock turns a saved run into a
+ * different one. This locks what a fixed set of runs comes to. If it fails and the change is meant: raise RUN_VERSION
+ * in persistence.ts, then put the new version and fingerprint in LOCK. The fixtures are synthetic, so a change to the
+ * published ratings or base rates is not caught here and needs the same bump.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MAX_CALLS_PER_RUN } from "@powerplay/engine/constants.ts";
+import { fnv1a, mulberry32 } from "@powerplay/engine/modes.ts";
+import { ALL_FIXTURES } from "@powerplay/engine/sim-fixtures.ts";
+import { autoPlay, initRun, type Policy } from "@powerplay/engine/sim.ts";
+import { RUN_VERSION } from "./persistence.ts";
+
+const SEEDS = 12;
+const LOCK = { version: 3, fingerprint: 4001259140 };
+
+test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
+  const ends: unknown[] = [];
+  for (const [name, make] of Object.entries(ALL_FIXTURES)) {
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const input = make({ seed });
+      const rng = mulberry32(fnv1a(`${name}:${seed}`));
+      const pick: Policy = (options) => {
+        const option = options[Math.floor(rng() * options.length)];
+        assert.ok(option);
+        return option.call;
+      };
+      const first = initRun(input);
+      assert.ok(first.ok);
+      const end = autoPlay(first.value, input, pick, MAX_CALLS_PER_RUN);
+      assert.ok(end.ok, `${name} ${seed}`);
+      ends.push([name, seed, end.value.log]);
+    }
+  }
+  assert.deepEqual({ version: RUN_VERSION, fingerprint: fnv1a(JSON.stringify(ends)) }, LOCK);
+});

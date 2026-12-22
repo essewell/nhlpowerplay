@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { absS, strengthOf } from "./clock.ts";
 import {
-  CLEAR_REENTRY_MIN_S, ENTRY, FACEOFF_DOTS, MAX_CALLS_PER_RUN, OZ_SPOTS, SET_PLAYS, SHOT_OPTIONS, SKATE_SPEED_FPS, TIME,
+  CLEAR_REENTRY_MIN_S, ENTRY, FACEOFF_DOTS, KILL, MAX_CALLS_PER_RUN, OZ_SPOTS, SET_PLAYS, SKATE_MAX_FT, SKATE_SPEED_FPS, TIME,
 } from "./constants.ts";
 import { pkPositions, spotPos } from "./formation.ts";
+import { dist } from "./likelihood.ts";
 import { mulberry32 } from "./modes.ts";
 import type { Result } from "./result.ts";
 import {
@@ -13,6 +14,7 @@ import {
   staggeredFiveOnThree, thirdPenaltyQueued, type FixtureOpts,
 } from "./sim-fixtures.ts";
 import type { Call, CallOption, Penalty, RunEvent, RunInput, RunState } from "./sim-types.ts";
+import { killStyleOf } from "./tempo.ts";
 import { applyCall, autoPlay, initRun, legalCalls, replay, type Policy } from "./sim.ts";
 
 function val<T>(r: Result<T>): T {
@@ -51,6 +53,8 @@ function decisionState(input: RunInput, carrierId: number, patch: Partial<RunSta
   const st = val(strengthOf(out.penalties, out.goaliePulled, out.clock.period, input.gameType));
   return { ...out, pkPos: val(pkPositions(out.puck, st.pk)) };
 }
+/** The puck just came across from the left half wall: what a tip or a one-timer needs. */
+const OFF_PASS: Partial<RunState> = { arrival: { from: spotPos("half_wall_left"), how: "pass" } };
 /** Id of the PP skater on `spot` in a fresh run. */
 function idOn(input: RunInput, spot: string): number {
   const s = val(initRun(input));
@@ -169,6 +173,14 @@ test("initRun: seed 0 and max uint32 are valid", () => {
 });
 
 // ================================================================== legalCalls
+test("legalCalls: a defenceman is not sent in for the draw, unless there is nobody else", () => {
+  const input = fiveOnFour();
+  const with_ = (takesDraws: (i: number) => boolean) => ({ ...input, pp: { skaters: input.pp.skaters.map((s, i) => ({ ...s, takesDraws: takesDraws(i) })) } });
+  const takers = (i: typeof input) => new Set(val(legalCalls(val(initRun(i)), i)).map((o) => (o.call.type === "faceoff" ? o.call.takerId : -1)));
+  assert.deepEqual([...takers(with_((i) => i !== 0))].sort(), input.pp.skaters.slice(1).map((s) => s.id).sort());
+  assert.equal(takers(with_(() => false)).size, input.pp.skaters.length);
+});
+
 test("legalCalls: faceoff phase offers every PP skater x 3 targets with log5 odds", () => {
   const input = fiveOnFour();
   const s = val(initRun(input));
@@ -190,10 +202,12 @@ test("legalCalls: decision phase offers passes, skates, shots and available set 
   const opts = val(legalCalls(s, input));
   const n = (t: string) => opts.filter((o) => o.call.type === t).length;
   assert.equal(n("pass"), 4);
-  assert.equal(n("skate"), Object.keys(OZ_SPOTS).length - 1);
-  assert.equal(n("shoot"), Object.keys(SHOT_OPTIONS).length * 5);
-  // umbrella 5: bumper_slot and net_front held by teammates; point_middle held by the carrier;
-  // circle_top_right is nobody's and nothing is within range.
+  const held = new Set<string>(s.ppSpots.map((x) => x.spot));
+  const free = Object.entries(OZ_SPOTS).filter(([k, p]) => !held.has(k) && dist(p, OZ_SPOTS.point_middle) <= SKATE_MAX_FT);
+  assert.equal(n("skate"), free.length);
+  assert.equal(n("shoot"), 3 * 5, "a settled point man has wrist, snap and slap");
+  // umbrella 5: bumper_slot and net_front held by teammates; point_middle held by the carrier; a carrier in
+  // the middle has no far side for a cross-seam pass.
   const sp = opts.filter((o) => o.call.type === "set_play").map((o) => (o.call.type === "set_play" ? o.call.id : ""));
   assert.deepEqual(sp.sort(), ["bumper_one_timer", "net_front_tip"]);
   for (const o of opts) {
@@ -209,8 +223,8 @@ test("legalCalls: skate duration is max(1, ceil(dist / speed))", () => {
   const input = fiveOnFour();
   const s = decisionState(input, idOn(input, "point_middle"));
   const opts = val(legalCalls(s, input));
-  const far = findOption(opts, (c) => c.type === "skate" && c.to === "goal_line_left");
-  const d = Math.sqrt((89 - 33) ** 2 + 15 ** 2);
+  const far = findOption(opts, (c) => c.type === "skate" && c.to === "circle_top_left");
+  const d = Math.sqrt((54 - 33) ** 2 + 22 ** 2);
   assert.equal(far.durationS, Math.max(1, Math.ceil(d / SKATE_SPEED_FPS)));
   assert.ok(far.durationS >= 2);
 });
@@ -261,7 +275,12 @@ test("legalCalls edge: set play receiver must hold the spot", () => {
   // one_three_one 5 = half_wall_right, point_middle, bumper_slot, circle_top_left, net_front.
   const s = decisionState(input, idOn(input, "half_wall_right"));
   const ids = val(legalCalls(s, input)).flatMap((o) => (o.call.type === "set_play" ? [o.call.id] : []));
-  assert.deepEqual(ids.sort(), ["bumper_one_timer", "net_front_tip", "point_one_timer"]);
+  // From the right half wall the cross-seam man is the one on the LEFT circle.
+  assert.deepEqual(ids.sort(), ["bumper_one_timer", "cross_seam_one_timer", "net_front_tip", "point_one_timer"]);
+  const back = decisionState(input, idOn(input, "circle_top_left"));
+  const cross = findOption(val(legalCalls(back, input)), (c) => c.type === "set_play" && c.id === "cross_seam_one_timer");
+  assert.deepEqual({ x: cross.breakdown.toX, y: cross.breakdown.toY }, { ...OZ_SPOTS.circle_top_right }, "the half-wall man steps into the circle");
+  assert.equal(cross.breakdown.receiverId, idOn(input, "half_wall_right"));
 });
 
 // ================================================================== applyCall
@@ -347,6 +366,9 @@ test("applyCall edge: unknown pass target, self pass, unknown spot, unavailable 
   isErr(applyCall(s, input, { type: "pass", to: carrier }, 0), /self/);
   isErr(applyCall(s, input, { type: "skate", to: "blue_paint" as unknown as "slot" }, 0), /spot/);
   isErr(applyCall(s, input, { type: "skate", to: "point_middle" }, 0), /spot/);
+  isErr(applyCall(s, input, { type: "skate", to: "bumper_slot" }, 0), /teammate/);
+  isErr(applyCall(s, input, { type: "skate", to: "goal_line_left" }, 0), /too far/);
+  isErr(applyCall(s, input, { type: "shoot", option: "one_timer", corner: "top_left" }, 0), /not available/);
   isErr(applyCall(s, input, { type: "set_play", id: "cross_seam_one_timer" }, 0), /set play/);
   isErr(applyCall(s, input, { type: "shoot", option: "laser" as unknown as "wrist", corner: "top_left" }, 0));
   isErr(applyCall(s, input, { type: "shoot", option: "wrist", corner: "crossbar" as unknown as "top_left" }, 0));
@@ -369,16 +391,18 @@ test("applyCall: pass success hands the puck to the receiver", () => {
   assert.deepEqual(out.puck, spotPos("half_wall_left"));
   assert.equal(out.phase.kind, "decision");
 });
-test("applyCall: skate success moves the carrier (teammate swaps)", () => {
+test("applyCall: skate success moves the carrier, nobody else, and lets the kill get set", () => {
   const input = fiveOnFour();
   const from = idOn(input, "point_middle");
-  const mate = idOn(input, "bumper_slot");
+  const before = decisionState(input, from, OFF_PASS);
   const out = scan(500, (rng) => {
-    const s = val(applyCall(decisionState(input, from, { rng }), input, { type: "skate", to: "bumper_slot" }, 0));
+    const s = val(applyCall({ ...before, rng }, input, { type: "skate", to: "circle_top_left" }, 0));
     return s.log.some((e) => e.kind === "draw:skate" && e.detail?.hit === true) ? s : null;
   });
-  assert.equal(out.ppSpots.find((x) => x.id === from)?.spot, "bumper_slot");
-  assert.equal(out.ppSpots.find((x) => x.id === mate)?.spot, "point_middle");
+  assert.equal(out.ppSpots.find((x) => x.id === from)?.spot, "circle_top_left");
+  assert.deepEqual(out.ppSpots.filter((x) => x.id !== from), before.ppSpots.filter((x) => x.id !== from));
+  assert.equal(out.arrival, null);
+  assert.equal(out.goalie.late, 0);
   assert.equal(out.phase.kind, "decision");
 });
 
@@ -390,11 +414,11 @@ test("edge 1: a goal at the exact expiry second counts as a PP goal", () => {
   const expiry = now + TIME.SHOT_S;
   const penalties = [{ id: 1, side: "pk" as const, kind: "minor" as const, expiresAtS: expiry, durationS: 120 }];
   const call: Call = { type: "shoot", option: "tip", corner: "five_hole" };
-  const opt = findOption(val(legalCalls(decisionState(input, shooter, { penalties }), input)),
+  const opt = findOption(val(legalCalls(decisionState(input, shooter, { penalties, ...OFF_PASS }), input)),
     (c) => c.type === "shoot" && c.option === "tip" && c.corner === "five_hole");
   assert.equal(opt.cutByClock, false);
   const out = scan(5000, (rng) => {
-    const s = val(applyCall(decisionState(input, shooter, { penalties, rng }), input, call, 0));
+    const s = val(applyCall(decisionState(input, shooter, { penalties, rng, ...OFF_PASS }), input, call, 0));
     return s.score.pp === input.score.pp + 1 ? s : null;
   });
   const goal = out.log.find((e) => e.kind === "goal");
@@ -408,7 +432,7 @@ test("edge 2: a 5v3 goal releases only the earlier minor; play continues 5v4", (
   const shooter = idOn(input, "net_front");
   const call: Call = { type: "shoot", option: "tip", corner: "five_hole" };
   const out = scan(5000, (rng) => {
-    const s = val(applyCall(decisionState(input, shooter, { rng }), input, call, 0));
+    const s = val(applyCall(decisionState(input, shooter, { rng, ...OFF_PASS }), input, call, 0));
     return s.score.pp === input.score.pp + 1 ? s : null;
   });
   assert.deepEqual(out.penalties.map((p) => p.id), [2]);
@@ -425,7 +449,7 @@ test("edge 2b: a goal with a third penalty queued promotes it at the goal second
   const input = thirdPenaltyQueued();
   const shooter = idOn(input, "net_front");
   const out = scan(5000, (rng) => {
-    const s = val(applyCall(decisionState(input, shooter, { rng }), input, { type: "shoot", option: "tip", corner: "five_hole" }, 0));
+    const s = val(applyCall(decisionState(input, shooter, { rng, ...OFF_PASS }), input, { type: "shoot", option: "tip", corner: "five_hole" }, 0));
     return s.score.pp === input.score.pp + 1 ? s : null;
   });
   const goalAt = out.log.find((e) => e.kind === "goal")?.atS ?? NaN;
@@ -436,7 +460,7 @@ test("edge 2b: a goal with a third penalty queued promotes it at the goal second
 test("edge 3: period ends mid-PP: penalty carries over, centre faceoff, nothing drawn", () => {
   const input = fiveSecondsLeft();
   const s = decisionState(input, idOn(input, "point_middle"), { clock: { period: 1, elapsedS: 1199 } });
-  const opt = findOption(val(legalCalls(s, input)), (c) => c.type === "skate" && c.to === "goal_line_left");
+  const opt = findOption(val(legalCalls(s, input)), (c) => c.type === "skate" && c.to === "circle_top_left");
   assert.equal(opt.cutByClock, true);
   const out = val(applyCall(s, input, opt.call, 0));
   assert.deepEqual(out.clock, { period: 2, elapsedS: 0 });
@@ -452,7 +476,7 @@ test("edge 3b: end of a tied P3 in the regular season goes to OT at 4v3", () => 
   const s = decisionState(input, idOn(input, "point_middle"), { clock: { period: 3, elapsedS: 1199 },
     score: { pp: 2, pk: 2 },
     penalties: [{ id: 1, side: "pk", kind: "minor", expiresAtS: t + 60, durationS: 120 }] });
-  const out = val(applyCall(s, input, { type: "skate", to: "goal_line_left" }, 0));
+  const out = val(applyCall(s, input, { type: "skate", to: "circle_top_left" }, 0));
   assert.deepEqual(out.clock, { period: 4, elapsedS: 0 });
   assert.deepEqual(out.phase, { kind: "faceoff", dot: "centre" });
   assert.equal(out.ppSpots.length, 4);
@@ -465,7 +489,7 @@ test("edge 3c: end of an untied P3 ends the game", () => {
   const s = decisionState(input, idOn(input, "point_middle"), { clock: { period: 3, elapsedS: 1199 },
     score: { pp: 1, pk: 2 },
     penalties: [{ id: 1, side: "pk", kind: "minor", expiresAtS: t + 60, durationS: 120 }] });
-  const out = val(applyCall(s, input, { type: "skate", to: "goal_line_left" }, 0));
+  const out = val(applyCall(s, input, { type: "skate", to: "circle_top_left" }, 0));
   assert.deepEqual(out.phase, { kind: "ended", reason: "game_end", detail: "regulation_end" });
 });
 test("edge 3d: PP ending before the period is pp_expired, not a period change", () => {
@@ -473,7 +497,7 @@ test("edge 3d: PP ending before the period is pp_expired, not a period change", 
   const now = val(absS(input.clock, input.gameType));
   const s = decisionState(input, idOn(input, "point_middle"), {
     penalties: [{ id: 1, side: "pk", kind: "minor", expiresAtS: now + 1, durationS: 120 }] });
-  const out = val(applyCall(s, input, { type: "skate", to: "goal_line_left" }, 0));
+  const out = val(applyCall(s, input, { type: "skate", to: "circle_top_left" }, 0));
   assert.deepEqual(out.phase, { kind: "ended", reason: "pp_expired", detail: null });
   assert.equal(nowS(out, input), now + 1);
 });
@@ -481,7 +505,7 @@ test("edge 3e: a PP goal in OT ends the game", () => {
   for (const input of [regOtFourOnThree(), playoffOt()]) {
     const shooter = idOn(input, "net_front");
     const out = scan(5000, (rng) => {
-      const s = val(applyCall(decisionState(input, shooter, { rng }), input, { type: "shoot", option: "tip", corner: "five_hole" }, 0));
+      const s = val(applyCall(decisionState(input, shooter, { rng, ...OFF_PASS }), input, { type: "shoot", option: "tip", corner: "five_hole" }, 0));
       return s.score.pp === input.score.pp + 1 ? s : null;
     });
     assert.deepEqual(out.phase, { kind: "ended", reason: "game_end", detail: "ot_goal" });
@@ -892,4 +916,91 @@ test("shot options expose the sampled goal / save / miss split given unblocked",
     assert.ok(Math.abs((1 - (o.breakdown.pBlocked ?? NaN)) * g - (o.breakdown.pGoal ?? NaN)) < 1e-12);
   }
   assert.ok(n > 0);
+});
+
+// ================================================================== tempo in the state and the log
+test("arrival: a completed pass records where it came from; the goalie and the box are late", () => {
+  const input = fiveOnFour({ kill: "box" });
+  const from = idOn(input, "half_wall_left"), to = idOn(input, "half_wall_right");
+  const out = scan(500, (rng) => {
+    const s = val(applyCall(decisionState(input, from, { rng }), input, { type: "pass", to }, 0));
+    return s.carrier.kind === "pp" && s.carrier.id === to ? s : null;
+  });
+  assert.deepEqual(out.arrival, { from: spotPos("half_wall_left"), how: "pass" });
+  assert.equal(out.goalie.late, 1, "wall to wall beats him completely");
+  assert.ok(out.goalie.y > 0, "still on the side the puck came from");
+  assert.notDeepEqual(out.pkPos, val(pkPositions(out.puck, 4, "box")));
+  const types = new Set(val(legalCalls(out, input)).flatMap((o) => (o.call.type === "shoot" ? [o.call.option] : [])));
+  assert.deepEqual([...types].sort(), ["one_timer", "slap", "snap", "wrist"]);
+});
+test("arrival: draws, set-ups and entries leave it null; pass time depends on the kill", () => {
+  for (const kill of ["box", "diamond", "press"] as const) {
+    const input = fiveOnFour({ kill });
+    assert.equal(killStyleOf(input), kill);
+    const s = scan(200, (rng) => {
+      const x = val(applyCall({ ...val(initRun(input)), rng }, input, { type: "faceoff", takerId: 101, target: "point" }, 0));
+      return x.phase.kind === "decision" && x.callCount === 1 && x.log.every((e) => e.kind !== "clear") ? x : null;
+    });
+    assert.equal(s.arrival, null);
+    assert.equal(s.goalie.late, 0);
+    const pass = findOption(val(legalCalls(s, input)), (c) => c.type === "pass");
+    assert.equal(pass.durationS, KILL[kill].PASS_S);
+  }
+});
+test("set play: the receiver shoots from the play spot and drops back to his own", () => {
+  const input = fiveOnFour({ kill: "box" }); // umbrella: right half wall steps up into the circle
+  const from = idOn(input, "half_wall_left"), shooter = idOn(input, "half_wall_right");
+  const base = decisionState(input, from);
+  const out = scan(2000, (rng) => {
+    const s = val(applyCall({ ...base, rng }, input, { type: "set_play", id: "cross_seam_one_timer" }, 0));
+    return s.phase.kind === "decision" && s.log.some((e) => e.kind === "miss") ? s : null;
+  });
+  const pass = out.log.find((e) => e.kind === "draw:pass");
+  assert.deepEqual([pass?.detail?.to, pass?.detail?.spot, pass?.detail?.setPlay], [shooter, "circle_top_right", true]);
+  assert.deepEqual(out.ppSpots, base.ppSpots);
+});
+test("log: every contested puck says where it was and who got it", () => {
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 300; seed++) {
+    const input = fiveOnFour({ seed });
+    const s = val(autoPlay(val(initRun(input)), input, randomPolicy(seed), MAX_CALLS_PER_RUN));
+    for (const e of s.log) {
+      const d = e.detail ?? {};
+      if (["draw:loose", "draw:blocked_recover", "draw:rebound", "draw:miss_recover", "draw:pk_possession"].includes(e.kind)) {
+        seen.add(e.kind);
+        assert.ok(typeof d.x === "number" && typeof d.y === "number", e.kind);
+        const pp = e.kind === "draw:pk_possession" ? d.outcome === 2 : d.hit === true;
+        assert.equal(pp ? input.pp.skaters.some((k) => k.id === d.byId) : Number.isInteger(d.pkIndex) && Number(d.pkIndex) >= 0, true, JSON.stringify(e));
+        assert.equal(pp ? d.pkIndex : d.byId, undefined);
+      }
+      if (e.kind === "save" || e.kind === "miss") {
+        seen.add(e.kind);
+        assert.ok(input.pp.skaters.some((k) => k.id === d.shooterId) && typeof d.x === "number" && typeof d.y === "number");
+      }
+      if (e.kind === "goal" && d.side === "pp") assert.ok(input.pp.skaters.some((k) => k.id === d.shooterId));
+    }
+  }
+  assert.equal(seen.size, 7, [...seen].join());
+});
+test("a puck won back outside the zone is a new entry, not a set-up play", () => {
+  const input = loseFaceoffs(fiveOnFour());
+  const s0 = { ...val(initRun(input)), phase: { kind: "faceoff", dot: "centre" } as const, puck: { ...FACEOFF_DOTS.centre } };
+  const out = scan(2000, (rng) => {
+    const s = val(applyCall({ ...s0, rng }, input, { type: "faceoff", takerId: 101, target: "point" }, 0));
+    return s.log.some((e) => e.kind === "draw:pk_possession" && e.detail?.outcome === 2) && !s.log.some((e) => e.kind === "clear") ? s : null;
+  });
+  assert.equal(out.phase.kind, "zone_entry");
+});
+test("validation: kill style, arrival and goalie are checked; a state saved without them still plays", () => {
+  const input = fiveOnFour();
+  isErr(initRun({ ...input, settings: { ...input.settings, kill: "trap" as "box" } }), /kill style/);
+  const s = decisionState(input, 101);
+  isErr(legalCalls({ ...s, arrival: { from: { x: NaN, y: 0 }, how: "pass" } }, input), /arrival/);
+  isErr(legalCalls({ ...s, arrival: { from: { x: 1, y: 0 }, how: "luck" as "pass" } }, input), /arrival/);
+  isErr(legalCalls({ ...s, goalie: { y: 0, late: 2 } }, input), /goalie/);
+  isErr(legalCalls({ ...s, goalie: null as unknown as RunState["goalie"] }, input), /goalie/);
+  const old = clone(s) as Partial<RunState>;
+  delete old.arrival;
+  delete old.goalie;
+  assert.deepEqual(val(legalCalls(old as RunState, input)).map((o) => o.call), val(legalCalls(s, input)).map((o) => o.call));
 });

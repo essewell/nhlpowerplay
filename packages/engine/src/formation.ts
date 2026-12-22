@@ -5,13 +5,13 @@
  * here (same inputs => same outputs, bit for bit). Expected bad input returns Result, never throws.
  * Coordinates: feet, attacking +x, net at NET, y > 0 = attacking team's left (see constants.ts).
  */
-import { NET, OZ_BOUNDS, OZ_SPOTS, PK, PK_TEMPLATES, PP_FORMATIONS } from "./constants.ts";
-import type { PkTemplateName, PpSkaterCount, SpotName } from "./constants.ts";
+import { KILL, NET, OZ_BOUNDS, OZ_SPOTS, PK, PK_TEMPLATES, PP_FORMATIONS } from "./constants.ts";
+import type { KillStyle, PkTemplateName, PpSkaterCount, SpotName } from "./constants.ts";
 import { dist, validPos } from "./likelihood.ts";
 import type { Vec2 } from "./likelihood.ts";
 import { err, ok } from "./result.ts";
 import type { Result } from "./result.ts";
-import type { PpFormationName } from "./sim-types.ts";
+import type { PpFormationName, PpRole, RunInput } from "./sim-types.ts";
 
 export interface PpSpot { id: number; spot: SpotName }
 export type FormationSide = "left" | "right";
@@ -19,8 +19,9 @@ export type FormationSide = "left" | "right";
 /** Compile-time check that the constants table covers exactly the formation names in sim-types. */
 const FORMATIONS: Record<PpFormationName, Record<PpSkaterCount, readonly SpotName[]>> = PP_FORMATIONS;
 
-/** PK skater count -> template. 5 PK only happens against a 6-skater PP (goalie pulled). */
-const PK_TEMPLATE_FOR: Record<number, PkTemplateName> = { 3: "triangle", 4: PK.FORMATION_4, 5: "five" };
+/** PK skater count -> template. 5 PK only happens against a 6-skater PP (goalie pulled); 4 PK depends on the kill style. */
+const templateFor = (pkCount: number, style: KillStyle): PkTemplateName | undefined =>
+  pkCount === 3 ? "triangle" : pkCount === 4 ? KILL[style].SHAPE_4 : pkCount === 5 ? "five" : undefined;
 
 /** O(1). True for the PP skater counts the formation tables cover. */
 export function isSkaterCount(n: number): n is PpSkaterCount {
@@ -56,6 +57,44 @@ export function formationSpots(formation: PpFormationName, n: number, side: Form
   return ok(formation === "overload" && side === "right" ? spots.map(mirrorSpot) : spots);
 }
 
+/** Suitability of a skater for a spot; larger is better. */
+export type SpotFit = (id: number, spot: SpotName) => number;
+
+/** O(1). The job done from a spot. */
+export function roleOf(spot: SpotName): PpRole {
+  if (spot.startsWith("point_")) return "point";
+  if (spot === "bumper_slot" || spot === "slot") return "bumper";
+  return spot === "net_front" || spot.startsWith("goal_line_") ? "net" : "flank";
+}
+
+/** O(S). Fit function from the roster, or undefined when no skater carries one (then input order decides). */
+export function fitOf(input: RunInput): SpotFit | undefined {
+  const by = new Map(input.pp.skaters.map((s) => [s.id, s.fit]));
+  return input.pp.skaters.some((s) => s.fit !== undefined) ? (id, spot) => by.get(id)?.[roleOf(spot)] ?? 0 : undefined;
+}
+
+/**
+ * Order `ids` so that ids[i] on spots[i] maximises total fit; ties keep the earlier order (deterministic).
+ * O(n! x n) for n <= 6 (720 orders at most).
+ */
+function bestOrder(ids: readonly number[], spots: readonly SpotName[], fit: SpotFit): number[] {
+  let best: number[] = [...ids], bestScore = -Infinity;
+  const walk = (head: number[], rest: readonly number[], score: number): void => {
+    if (rest.length === 0) {
+      if (score > bestScore) { best = head; bestScore = score; }
+      return;
+    }
+    const spot = spots[head.length];
+    for (const id of rest) {
+      walk([...head, id], rest.filter((x) => x !== id), score + (spot === undefined ? 0 : Math.round(fit(id, spot) * FIT_QUANTUM)));
+    }
+  };
+  walk([], ids, 0);
+  return best;
+}
+/** Fits are compared as integers so every JS engine picks the same line-up. */
+const FIT_QUANTUM = 1000;
+
 function checkIds(skaterIds: readonly number[]): Result<Set<number>> {
   const seen = new Set<number>();
   for (const id of skaterIds) {
@@ -69,17 +108,19 @@ function checkIds(skaterIds: readonly number[]): Result<Set<number>> {
 /**
  * O(n) for n skaters. Assign the formation's spot list for that skater count: the carrier gets the
  * first (default puck-carrier) spot, the others take the remaining spots in input order.
- * `side` only matters for "overload" (default "left").
+ * `side` only matters for "overload" (default "left"). With `fit`, everyone (the carrier included) goes where he
+ * suits the formation best instead.
  */
 export function placePp(skaterIds: number[], formation: PpFormationName, carrierId: number,
-  side: FormationSide = "left"): Result<PpSpot[]> {
+  side: FormationSide = "left", fit?: SpotFit): Result<PpSpot[]> {
   const n = skaterIds.length;
   const spots = formationSpots(formation, n, side);
   if (!spots.ok) return spots;
   const seen = checkIds(skaterIds);
   if (!seen.ok) return seen;
   if (!seen.value.has(carrierId)) return err(`carrier ${carrierId} is not among the PP skaters`);
-  const order = [carrierId, ...skaterIds.filter((id) => id !== carrierId)];
+  const order = fit !== undefined ? bestOrder(skaterIds, spots.value, fit)
+    : [carrierId, ...skaterIds.filter((id) => id !== carrierId)];
   const out: PpSpot[] = [];
   for (let i = 0; i < n; i++) {
     const id = order[i], spot = spots.value[i];
@@ -96,7 +137,7 @@ export function placePp(skaterIds: number[], formation: PpFormationName, carrier
  * Pins need distinct skaters (all on the ice) and distinct spots.
  */
 export function placePpPinned(skaterIds: number[], formation: PpFormationName, side: FormationSide,
-  pins: readonly PpSpot[]): Result<PpSpot[]> {
+  pins: readonly PpSpot[], fit?: SpotFit): Result<PpSpot[]> {
   const spots = formationSpots(formation, skaterIds.length, side);
   if (!spots.ok) return spots;
   const seen = checkIds(skaterIds);
@@ -122,11 +163,12 @@ export function placePpPinned(skaterIds: number[], formation: PpFormationName, s
     if (best < 0) return err("no formation spot left to vacate for a pinned skater");
     free.splice(best, 1);
   }
+  const loose = skaterIds.filter((id) => !pinIds.has(id));
+  const order = fit === undefined ? loose : bestOrder(loose, free, fit);
   const out: PpSpot[] = [];
-  let next = 0;
   for (const id of skaterIds) {
     const pin = pins.find((p) => p.id === id);
-    const spot = pin !== undefined ? pin.spot : free[next++];
+    const spot = pin !== undefined ? pin.spot : free[order.indexOf(id)];
     if (spot === undefined) return err("formation has fewer free spots than unpinned skaters");
     out.push({ id, spot });
   }
@@ -176,20 +218,22 @@ function clampToZone(p: Vec2): Vec2 {
 }
 
 /**
- * O(k) for k defenders. PK positions for a puck location:
- *  1. template (3 -> triangle, 4 -> PK.FORMATION_4, 5 -> "five" = box + one on the anchor) placed at
- *     PK.ANCHOR + offset + PK.SHIFT_K * (puck - PK.ANCHOR);
- *  2. the defender nearest the puck (ties: lowest index) moves to PK.PRESSURE_GAP_FT from the puck
+ * O(k) for k defenders. PK positions for a puck location once the kill has settled:
+ *  1. template (3 -> triangle, 4 -> KILL[style].SHAPE_4, 5 -> "five" = box + one on the anchor) placed at
+ *     PK.ANCHOR + offset + SHIFT_K * (puck - PK.ANCHOR);
+ *  2. the defender nearest the puck (ties: lowest index) moves to GAP_FT from the puck
  *     along the puck->NET line (puck exactly on NET: straight out from the net toward the blue line);
  *  3. everything is clamped into the offensive zone (OZ_BOUNDS).
  * Output order is the template order, independent of the puck. Pucks outside the zone are allowed.
  */
-export function pkPositions(puck: Vec2, pkCount: number): Result<Vec2[]> {
+export function pkPositions(puck: Vec2, pkCount: number, style: KillStyle = "box"): Result<Vec2[]> {
   if (!validPos(puck)) return err("non-finite puck position");
-  const name = PK_TEMPLATE_FOR[pkCount];
+  if (!Object.hasOwn(KILL, style)) return err(`unknown kill style ${String(style)}`);
+  const { GAP_FT, SHIFT_K } = KILL[style];
+  const name = templateFor(pkCount, style);
   if (name === undefined) return err(`PK needs 3, 4 or 5 skaters, got ${pkCount}`);
-  const shiftX = PK.SHIFT_K * (puck.x - PK.ANCHOR.x);
-  const shiftY = PK.SHIFT_K * (puck.y - PK.ANCHOR.y);
+  const shiftX = SHIFT_K * (puck.x - PK.ANCHOR.x);
+  const shiftY = SHIFT_K * (puck.y - PK.ANCHOR.y);
   const pos: Vec2[] = PK_TEMPLATES[name].map((o) => ({
     x: PK.ANCHOR.x + o.x + shiftX,
     y: PK.ANCHOR.y + o.y + shiftY,
@@ -205,7 +249,7 @@ export function pkPositions(puck: Vec2, pkCount: number): Result<Vec2[]> {
   const ux = toNet > 0 ? (NET.x - puck.x) / toNet : -1;
   const uy = toNet > 0 ? (NET.y - puck.y) / toNet : 0;
   const pressured = pos.map((p, i) => (i === nearest
-    ? { x: puck.x + PK.PRESSURE_GAP_FT * ux, y: puck.y + PK.PRESSURE_GAP_FT * uy }
+    ? { x: puck.x + GAP_FT * ux, y: puck.y + GAP_FT * uy }
     : p));
   return ok(pressured.map(clampToZone));
 }
