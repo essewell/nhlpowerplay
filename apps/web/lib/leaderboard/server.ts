@@ -17,8 +17,8 @@ export interface BoardDeps {
   now: () => Date;
 }
 
-/** A whole run is a few KB; MAX_CALLS_PER_RUN of the longest calls still fits. */
-export const MAX_BODY_BYTES = 64 * 1024;
+/** A whole run is one or two KB (the longest of 1,000 random ones was under 2). Whatever is sent is stored, so the lid is low. */
+export const MAX_BODY_BYTES = 16 * 1024;
 const STATUS: Record<BoardProblem, number> = {
   off: 503, closed: 409, version: 409, run: 400, flood: 429, unreachable: 502, name_short: 400, name_long: 400, name_letters: 400, name_rude: 400,
 };
