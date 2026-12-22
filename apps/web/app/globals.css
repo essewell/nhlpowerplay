@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Room for the bench beside the rink: desktops, and phones held sideways. */
+@custom-variant side (@media (min-width: 1024px), (orientation: landscape) and (max-height: 540px));
+
 /*
  * The rink's own paint, mirrored from lib/stage/paint.ts and lib/share/grade-art.ts (docs/DIRECTION.md).
  * test/tokens.test.ts fails if a colour here is not one of theirs, or drifts from it.
@@ -164,6 +167,134 @@
   min-height: 48px;
   padding: 4px 18px;
   font-size: 16px;
+}
+
+/* A call in the dock: a wide, quiet key. It lights up with its tag on the ice. */
+@utility call-key {
+  display: flex;
+  min-height: 48px;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  padding: 4px 12px;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-part);
+  background: var(--color-board);
+  color: var(--color-ink);
+  box-shadow: 0 3px 0 var(--color-ink);
+  font-size: 16px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: transform 90ms var(--ease-peg), box-shadow 90ms var(--ease-peg);
+  &:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--color-ink);
+  }
+  &:disabled {
+    background: var(--color-steel-deep);
+    cursor: default;
+  }
+}
+@utility call-key-hot {
+  background: var(--color-kick);
+}
+
+/* One of a few: the shot, the taker, the set-up. */
+@utility pick {
+  display: flex;
+  min-height: 44px;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 4px;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-part);
+  background: var(--color-room-deep);
+  color: var(--color-board);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.05;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  &:disabled {
+    color: var(--color-steel-deep);
+    cursor: default;
+  }
+}
+@utility pick-mode {
+  font-size: 16px;
+  font-weight: 800;
+  font-stretch: 112%;
+}
+@utility pick-on {
+  background: var(--color-kick);
+  color: var(--color-ink);
+  &:disabled {
+    color: var(--color-ink);
+  }
+}
+
+/* A chance, standing on the ice where the call would go. */
+@utility ice-tag {
+  min-width: 44px;
+  padding: 4px 5px 3px;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-part);
+  background: var(--color-board);
+  color: var(--color-ink);
+  box-shadow: 0 2px 0 var(--color-ink);
+  font-size: 15px;
+  font-stretch: 112%;
+  font-weight: 850;
+  line-height: 1;
+  text-align: center;
+}
+@utility ice-tag-hot {
+  background: var(--color-kick);
+}
+@utility ice-tag-cut {
+  background: var(--color-steel);
+}
+
+/* The call is stamped the moment you make it, before the puck gets there. */
+@keyframes stamp-in {
+  from {
+    transform: scale(1.5) rotate(-5deg);
+    opacity: 0;
+  }
+}
+@utility stamp {
+  animation: stamp-in 170ms var(--ease-peg) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+/* The one word that is allowed to shout. */
+@keyframes goal-in {
+  from {
+    transform: scale(0.3);
+    font-stretch: 62%;
+  }
+}
+@utility goal-word {
+  color: var(--color-kick);
+  -webkit-text-stroke: 10px var(--color-ink);
+  paint-order: stroke fill;
+  font-stretch: 125%;
+  font-weight: 900;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  animation: goal-in 260ms var(--ease-peg) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 /* A flat enamel plate with the ink keyline every tin part has. */

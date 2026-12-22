@@ -186,6 +186,8 @@ const ROOM_RGB = [15, 34, 108] as const;
 const dim = (c: readonly [number, number, number], light: number): string =>
   `rgb(${c.map((v, i) => Math.round((ROOM_RGB[i] ?? 0) + (v - (ROOM_RGB[i] ?? 0)) * light)).join(",")})`;
 const CROWD_ROWS = 7;
+/** Seats either side of centre: enough to fill an ultrawide frame. */
+const CROWD_HALF = 34;
 
 /**
  * The printed crowd behind the end boards: one litho sheet standing up behind the glass. `lift(i)` is each
@@ -196,11 +198,11 @@ export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, house 
   for (let row = CROWD_ROWS - 1; row >= 0; row--) {
     const x = RINK.endX + 4 + row * 3.6, z = RINK.boardH - 1 + row * 3.1;
     const step = 4.4;
-    for (let k = -14; k <= 14; k++) {
+    for (let k = -CROWD_HALF; k <= CROWD_HALF; k++) {
       i++;
       const y = k * step + (row % 2) * (step / 2);
-      const h = (row * 73 + (k + 20) * 31) % 97;
-      const p = project(v, x, y, z + lift(row * 40 + k + 14));
+      const h = (row * 73 + (k + 40) * 31) % 97;
+      const p = project(v, x, y, z + lift(row * 80 + k + CROWD_HALF));
       if (p.x < -20 || p.x > v.vp.w + 20) continue;
       const s = p.s;
       const light = (0.62 - row * 0.075) * (1 - house) + house * (1 - row * 0.04);
