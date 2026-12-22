@@ -8,7 +8,7 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
 import { spotName, t } from "../../lib/copy.ts";
@@ -111,7 +111,7 @@ function Shell({ children, busy }: { children: React.ReactNode; busy?: boolean }
 function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot; controls: RunControlsEx }) {
   /** The snapshot on the table. Runs behind `snapshot` while a call plays out. */
   const [shown, setShown] = useState(snapshot);
-  const [playing, setPlaying] = useState(false);
+  const [animating, setPlaying] = useState(false);
   const [boardAt, setBoardAt] = useState(snapshot);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   /** Calls made since the page opened, newest first. */
@@ -130,6 +130,8 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const dock = useRef<HTMLElement>(null);
   const onResult = useRef<() => void>(() => undefined);
 
+  /** From the render that brings a new call, not from the effect that starts it: the old board must not take a tap. */
+  const playing = animating || snapshot.calls.length > shown.calls.length;
   const station = useMemo<Station>(() => {
     const rest = restingStation(shown);
     const l = layoutOf(shown.state);
@@ -180,8 +182,9 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     player.current?.hold(stillScene(s.state, numbersOf(s), s.machineState === "intro" || s.machineState === "ended" ? 0 : 1), restingStation(s), s.state.carrier.kind === "pp" ? s.state.carrier.id : null, 1);
   }, []);
 
-  // A snapshot with one more call in it is played out first; anything else is just shown.
-  useEffect(() => {
+  // A snapshot with one more call in it is played out first; anything else is just shown. Before paint, so the last
+  // call's report never flashes over the new one.
+  useLayoutEffect(() => {
     const prev = shownRef.current;
     if (snapshot === prev) return;
     if (snapshot.calls.length <= prev.calls.length || snapshot.busy) {
@@ -272,6 +275,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
         return;
       }
       if (board === null) return;
+      if (e.repeat) return;
       const n = Number(e.key);
       const c = Number.isInteger(n) && n >= 1 ? board.choices[n - 1] : undefined;
       if (c !== undefined) { e.preventDefault(); pick(c); return; }
@@ -300,7 +304,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     return () => { document.removeEventListener("visibilitychange", onVisibility); sound().hush(false); sound().tension(0); sound().crowd(0); };
   }, []);
 
-  const start = (): void => { sound().unlock(); controls.start(); };
+  const start = (): void => { sound().unlock(); controls.start(); dock.current?.focus({ preventScroll: true }); };
   const intro = shown.machineState === "intro";
   const ended = shown.machineState === "ended" && !playing;
   const resumed = outcome === null && !intro && !ended && shown.calls.length > 0;
@@ -377,7 +381,7 @@ function Scoreboard({ at, ppRef, periodRef }: { at: RunSnapshot; ppRef: React.Re
         <span className="whitespace-nowrap">{teams.pk} {score.pk}</span>
       </p>
       <p className={cx("m-0 flex shrink-0 items-baseline gap-2 rounded-part px-2", pp <= TENSE_S && pp > 0 && "bg-kick text-ink")}>
-        <span ref={ppRef} className="type-wide tnum text-[30px]" aria-label={fillCopy("bench.clock.pp.aria", { clock: formatClock(pp) })}>{formatClock(pp)}</span>
+        <span ref={ppRef} role="timer" className="type-wide tnum text-[30px]" aria-label={fillCopy("bench.clock.pp.aria", { clock: formatClock(pp) })}>{formatClock(pp)}</span>
         <span className="hidden text-[14px] font-medium sm:inline" aria-hidden="true">{fillCopy("bench.clock.pp")}</span>
       </p>
       <p className="tnum m-0 min-w-0 grow text-right text-[14px] font-medium leading-tight text-ice-shade">
