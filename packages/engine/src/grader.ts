@@ -41,7 +41,7 @@ import {
   breakoutP, ENTRY_LOSS, entryLanding, faceoffWinner, joinSkaters, priceCalls, reboundArrival, wideSpot, type Evaluated, type Plan,
 } from "./sim.ts";
 import {
-  entryOdds, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver, setPlayTarget,
+  entryOdds, drawTakers, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver, setPlayTarget,
   shotOdds, shotSplit, type PricedShot,
   shotSeconds,
 } from "./tempo.ts";
@@ -269,7 +269,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
       }
     }
   }
-  const drawP = segs.map((g) => Math.max(...input.pp.skaters.slice(0, g.pp).map((s) => un(faceoffOdds(input, s)).p)));
+  const drawP = segs.map((g) => Math.max(...drawTakers(input.pp.skaters.slice(0, g.pp)).map((s) => un(faceoffOdds(input, s)).p)));
 
   // ---- pricing, memoised by geometry
   const passMemo = new Map<number, number>(), shotMemo = new Map<number, Float64Array>();

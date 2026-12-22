@@ -214,6 +214,12 @@ export function bestPkTaker(input: RunInput): { id: number; rate: number } | nul
   return best;
 }
 
+/** O(S). Who can be sent in for a draw: no defencemen, unless there is nobody else. The sim and the grader share it. */
+export function drawTakers(onIce: readonly PpSkater[]): readonly PpSkater[] {
+  const able = onIce.filter((s) => s.takesDraws !== false);
+  return able.length > 0 ? able : onIce;
+}
+
 /** O(P). P(this taker beats the best PK taker), log5. */
 export function faceoffOdds(input: RunInput, taker: PpSkater): Result<{ p: number; opponentId: number; pOpponent: number }> {
   const opp = bestPkTaker(input);

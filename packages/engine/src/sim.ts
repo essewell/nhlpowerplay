@@ -49,7 +49,7 @@ import {
 import { prngNext } from "./modes.ts";
 import { err, ok, type Result } from "./result.ts";
 import {
-  entryOdds, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver,
+  entryOdds, drawTakers, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver,
   setPlayTarget, shotOdds, shotSplit, skateOdds, type PricedShot,
   shotSeconds,
 } from "./tempo.ts";
@@ -757,8 +757,8 @@ function candidates(v: View): Result<Call[]> {
   switch (ph.kind) {
     case "ended": return err("run has ended");
     case "faceoff": {
-      const takers = v.s.ppSpots.filter((x) => v.input.pp.skaters.find((k) => k.id === x.id)?.takesDraws !== false);
-      return ok((takers.length > 0 ? takers : v.s.ppSpots)
+      const onIce = v.s.ppSpots.flatMap((x) => v.input.pp.skaters.find((k) => k.id === x.id) ?? []);
+      return ok(drawTakers(onIce)
         .flatMap((x) => FACEOFF_TARGETS.map((target): Call => ({ type: "faceoff", takerId: x.id, target }))));
     }
     case "zone_entry":

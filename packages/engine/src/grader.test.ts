@@ -96,6 +96,18 @@ test("evaluatePause: more time is worth more; a major and a 5-on-3 are worth mor
     last = v;
   }
 });
+test("evaluatePause: a man who is not sent in for draws does not make a later draw worth more", () => {
+  const input = fiveOnFour();
+  const pause = pauseOf(input, "decision");
+  const withRate = (faceoffWinRate: number, takesDraws: boolean): number[] => {
+    const skaters = input.pp.skaters.map((s, i) => (i === 0 ? { ...s, faceoffWinRate, takesDraws } : s));
+    const run = { ...input, pp: { skaters } };
+    return val(evaluatePause(pause, run)).options.map((o) => o.value);
+  };
+  assert.deepEqual(withRate(0.95, false), withRate(0.05, false));
+  assert.notDeepEqual(withRate(0.95, true), withRate(0.05, true), "and he does when he can be");
+});
+
 test("evaluatePause: pure and deterministic, survives JSON", () => {
   const input = fiveOnFour({ seed: 9 }), s = pauseOf(input, "decision"), before = JSON.stringify(s);
   const a = val(evaluatePause(s, input));
