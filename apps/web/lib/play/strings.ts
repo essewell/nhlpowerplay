@@ -125,6 +125,8 @@ export const PLAY_COPY = {
   "narrate.loose.won.noName": "{team} win the loose puck",
   "narrate.loose.lost": "{team} get the loose puck",
   "narrate.pk.regain": "{name} strips it right back",
+  "narrate.pk.regain.2": "{name} is first to it",
+  "narrate.pk.regain.3": "{name} digs it out",
   "narrate.pk.regain.noName": "{team} strip it right back",
   "narrate.pk.chance": "{team} get a shorthanded chance",
   "narrate.clear": "{team} clear the zone",

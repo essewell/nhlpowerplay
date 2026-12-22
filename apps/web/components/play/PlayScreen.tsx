@@ -62,6 +62,9 @@ const isWaiting = (s: RunSnapshot): boolean =>
   s.machineState === "decision" || s.machineState === "faceoffCall" || s.machineState === "zoneEntryCall" || s.machineState === "breakoutCall";
 const orZero = (r: ReturnType<typeof ppRemainingS>): number => (r.ok && r.value !== null ? r.value : 0);
 const ppLeft = (s: RunSnapshot): number => orZero(ppRemainingS(s.state.penalties, s.state.clock, s.input.gameType));
+/** What the power-play clock reads after a call. A goal wipes the penalty off the books; the clock stops where it went in. */
+const ppAfter = (prev: RunSnapshot, s: RunSnapshot): number =>
+  s.state.score.pp > prev.state.score.pp ? Math.max(ppLeft(s), ppLeft(prev) - (periodLeft(prev) - periodLeft(s))) : ppLeft(s);
 const periodLeft = (s: RunSnapshot): number => { const r = periodClockLeftS(s.state.clock, s.input.gameType); return r.ok ? r.value : 0; };
 
 export function PlayScreen({ mode }: { mode: Mode }) {
@@ -118,6 +121,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const [shown, setShown] = useState(snapshot);
   const [animating, setPlaying] = useState(false);
   const [boardAt, setBoardAt] = useState(snapshot);
+  const [ppAt, setPpAt] = useState(() => ppLeft(snapshot));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   /** Calls made since the page opened, newest first. */
   const [made, setMade] = useState<readonly Outcome[]>([]);
@@ -129,7 +133,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const player = useRef<StagePlayer | null>(null);
   const shownRef = useRef(snapshot);
   const aiming = useRef(false);
-  const clocks = useRef<{ from: RunSnapshot; to: RunSnapshot } | null>(null);
+  const clocks = useRef<{ from: RunSnapshot; to: RunSnapshot; pp: number } | null>(null);
   const ppClock = useRef<HTMLSpanElement>(null);
   const periodClock = useRef<HTMLSpanElement>(null);
   const dock = useRef<HTMLElement>(null);
@@ -159,9 +163,9 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     progress: (k: number): void => {
       const c = clocks.current;
       if (c === null) return;
-      const mix = (f: (s: RunSnapshot) => number): string => formatClock(Math.ceil(f(c.from) + (f(c.to) - f(c.from)) * k));
-      if (ppClock.current !== null) ppClock.current.textContent = mix(ppLeft);
-      if (periodClock.current !== null && c.from.state.clock.period === c.to.state.clock.period) periodClock.current.textContent = mix(periodLeft);
+      const mix = (from: number, to: number): string => formatClock(Math.ceil(from + (to - from) * k));
+      if (ppClock.current !== null) ppClock.current.textContent = mix(ppLeft(c.from), c.pp);
+      if (periodClock.current !== null && c.from.state.clock.period === c.to.state.clock.period) periodClock.current.textContent = mix(periodLeft(c.from), periodLeft(c.to));
     },
     result: (): void => onResult.current(),
     replay: setReplay,
@@ -181,6 +185,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     shownRef.current = s;
     setShown(s);
     setBoardAt(s);
+    setPpAt(ppLeft(s));
     setSetup(freshSetup(s));
     setPlaying(false);
     aiming.current = false;
@@ -206,8 +211,9 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     const better = review === null ? null : betterCall(review);
     const plain = { players: snapshot.scenario.players, goalie: snapshot.input.pk.goalie, detail: true };
     shownRef.current = snapshot;
-    clocks.current = { from: prev, to: snapshot };
-    onResult.current = () => { setOutcome((o) => (o === null ? o : { ...o, shown: true })); setBoardAt(snapshot); };
+    const pp = ppAfter(prev, snapshot);
+    clocks.current = { from: prev, to: snapshot, pp };
+    onResult.current = () => { setOutcome((o) => (o === null ? o : { ...o, shown: true })); setBoardAt(snapshot); setPpAt(pp); };
     setPlaying(true);
     setHot(null);
     const next: Outcome = {
@@ -223,7 +229,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
       clocks.current = null;
       setMade((m) => [next, ...m]);
       setReplay(false);
-      if (snapshot.machineState === "ended") { setShown(snapshot); setBoardAt(snapshot); setPlaying(false); }
+      if (snapshot.machineState === "ended") { setShown(snapshot); setBoardAt(snapshot); setPpAt(pp); setPlaying(false); }
       else settle(snapshot);
       dock.current?.focus({ preventScroll: true });
     });
@@ -294,7 +300,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
 
   // ---- the building
 
-  const left = ppLeft(boardAt);
+  const left = ppAt;
   const live = snapshot.machineState !== "intro" && snapshot.machineState !== "ended";
   useEffect(() => {
     const s = sound();
@@ -322,15 +328,15 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   return (
     <main className={FRAME} onPointerDown={() => sound().unlock()}>
       <h1 className="sr-only">{situationHeadline(shown.scenario)}</h1>
-      <Scoreboard at={boardAt} ppRef={ppClock} periodRef={periodClock} />
+      <Scoreboard at={boardAt} pp={ppAt} ppRef={ppClock} periodRef={periodClock} />
       <Stage onReady={onReady} hooks={hooks} onTap={onTap} className={cx("min-h-0", playing && "cursor-pointer")}>
         {board !== null && view !== null && !gliding && !snapshot.busy ? (
           <IceTags choices={board.choices} view={view} hot={hot} disabled={false} onPick={pick} onHot={setHot} />
         ) : null}
         {playing && outcome !== null && !goal ? <Stamp outcome={outcome} /> : null}
         {goal ? (
-          <div className="pointer-events-none absolute inset-x-0 top-[34%] flex -translate-y-1/2 flex-col items-center gap-3">
-            <p className="goal-word m-0 text-[clamp(84px,26vw,220px)] side:text-[min(17vw,220px)]">{fillCopy("bench.goal")}</p>
+          <div className={cx("pointer-events-none absolute inset-x-0 flex flex-col items-center gap-3", ended ? "bottom-4" : "top-[34%] -translate-y-1/2")}>
+            <p className={cx("goal-word m-0", ended ? "text-[72px] side:text-[min(8vw,104px)]" : "text-[clamp(84px,26vw,220px)] side:text-[min(17vw,220px)]")}>{fillCopy("bench.goal")}</p>
             {scorer === null ? null : <p className="plate m-0 px-4 py-1.5 text-[19px] font-bold">{fillCopy("bench.goal.by", { name: scorer })}</p>}
           </div>
         ) : null}
@@ -368,10 +374,9 @@ function spoken(o: Outcome | null, next: string): string {
 }
 
 /** Teams and score, the power-play clock, the game clock. The clocks run while a call plays out (written by the stage). */
-function Scoreboard({ at, ppRef, periodRef }: { at: RunSnapshot; ppRef: React.RefObject<HTMLSpanElement | null>; periodRef: React.RefObject<HTMLSpanElement | null> }) {
+function Scoreboard({ at, pp, ppRef, periodRef }: { at: RunSnapshot; pp: number; ppRef: React.RefObject<HTMLSpanElement | null>; periodRef: React.RefObject<HTMLSpanElement | null> }) {
   const { teams } = at.scenario;
   const { score, clock } = at.state;
-  const pp = ppLeft(at);
   const [muted, setMuted] = useState(false);
   // Read after mount: the server has no idea.
   useEffect(() => { const id = window.setTimeout(() => setMuted(sound().muted), 0); return () => window.clearTimeout(id); }, []);

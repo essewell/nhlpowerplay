@@ -32,7 +32,8 @@ Deferred engine edge cases: 8 (offline submit) -> Step 6; 10 (slow device) no lo
    play and a pass that share a man; no Daily for the date; nobody but defencemen for the draw.
 3. **Integration.** Engine, pipeline, web and 30 Playwright tests in CI. The dock, the tags on the ice and the number
    keys read one list of calls.
-4. **UX stress.** Played on the preview: whole Endless runs at 1440x860 and 500x860 and part of one at 880x600. In CI:
+4. **UX stress.** Played on the preview: whole Endless runs at 1440x860 and 500x860,
+   part of one at 880x600, and the first Daily at 1440x860 to an overtime goal, its replay, the results and the share card. In CI:
    390 px by tap, keyboard alone, reduced motion, axe, 44 px targets, no sideways scroll at 320.
-   Not done: a real phone, a real screen reader, listening to the sound, a goal seen outside CI.
+   Not done: a real phone, a real screen reader, listening to the sound.
 5. **Docs.** This file, LAUNCH, COPY, DESIGN, DIRECTION and CLAUDE.md match the code.

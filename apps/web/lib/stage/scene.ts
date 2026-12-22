@@ -50,7 +50,7 @@ export const EMPTY_SCENE: Omit<Scene, "men" | "goalie" | "puck"> = {
 const SCREEN_FT = 4;
 /** ...and this close to the net. Anyone nearer the camera would be a wall of colour. */
 const SCREEN_DEEP_FT = 13;
-const SCREEN_SOLID = 0.5;
+const SCREEN_SOLID = 0.35;
 /** The shooter himself, and anyone standing on his toes, is behind the camera. */
 const SHOOTER_FT = 7;
 

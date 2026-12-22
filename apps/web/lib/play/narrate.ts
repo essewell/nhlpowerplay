@@ -72,6 +72,8 @@ const LANE_KEYS = {
   right: "narrate.entry.lane.right",
 } as const satisfies Record<string, PlayCopyKey>;
 
+/** Said often, so there are a few; the draw picks one and a replay picks the same. */
+const REGAIN = ["narrate.pk.regain", "narrate.pk.regain.2", "narrate.pk.regain.3"] as const;
 const ENTRY_IN_KEYS = {
   carry: "narrate.entry.in.carry",
   drop: "narrate.entry.in.drop",
@@ -271,7 +273,7 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
       case "draw:pk_possession":
         // Outcomes 0 (clear) and 1 (shorthanded chance) are worded by their own events.
         if (num(d["outcome"]) !== 2) break;
-        if (nameOf(num(d["byId"])) !== null) say("narrate.pk.regain", "good", { name: nameOf(num(d["byId"])) ?? "" });
+        if (nameOf(num(d["byId"])) !== null) say(REGAIN[(e.u ?? 0) % REGAIN.length] ?? REGAIN[0], "good", { name: nameOf(num(d["byId"])) ?? "" });
         else say("narrate.pk.regain.noName", "good", { team: pp });
         break;
       case "sh_chance":
