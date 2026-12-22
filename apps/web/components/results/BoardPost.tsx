@@ -66,7 +66,7 @@ export function BoardPost({ date }: { date: string }) {
             />
             {problem === null ? <p id={hint} className="m-0 text-[15px] text-steel">{t("board.post.hint")}</p>
               : <p id={alert} role="alert" className="m-0 font-bold">{problemText(problem)}</p>}
-            <Button type="submit" disabled={busy}>{t(busy ? "board.post.busy" : "board.post.cta")}</Button>
+            <Button type="submit" variant="secondary" disabled={busy}>{t(busy ? "board.post.busy" : "board.post.cta")}</Button>
             <p className="m-0 text-[15px] text-steel">
               {t("board.post.note")}{" "}
               <Link href="/privacy#board" className={cx("text-link rounded-part text-board", FOCUS_RING)}>{t("board.post.privacy")}</Link>

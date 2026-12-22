@@ -13,14 +13,16 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
   machine (`sim.ts`, `machine.ts`), grader (`grader.ts`), tunables (`constants.ts`). No DOM, no `Date.now`, no
   `Math.random`: all randomness comes from the seeded PRNG passed in. Imports use `.ts` extensions
   (`allowImportingTsExtensions` + `noEmit`, or a bundler that rewrites them).
-- `apps/web/` — Next.js App Router + Tailwind. v1 has no backend: the engine runs in a Web Worker and runs live in
-  localStorage. The play screen:
+- `apps/web/` — Next.js App Router + Tailwind. The engine runs in a Web Worker and runs live in localStorage; the
+  only thing that leaves the device is a leaderboard score someone chooses to post. The play screen:
   - `lib/run/` — one run: plan, worker host, controller, saved run. `lib/grade/` — the report on Results.
   - `lib/play/choices.ts` — what can be called at a pause, once: the dock, the tags on the ice and the number keys
     all read it. `ice-tags.ts` places the tags and reads taps; `narrate.ts` says what happened; `strings.ts` holds
     the words.
   - `lib/stage/` — the canvas table: `choreo.ts` turns engine events into a timeline, `player.ts` plays it,
     `stations.ts` places the camera, `*-art.ts` draw.
+  - `lib/leaderboard/` + `app/api/leaderboard/` — the board: the server replays a posted run and scores it itself.
+    `supabase/` holds its one table and three functions, with the steps to set them up.
   - `components/play/` — `PlayScreen` (what shows when), `Stage` (canvas), `IceTags`, `Dock`.
   - `lib/**/*.test.ts` and `test/` run in node; `lib/testing/` holds their fixtures. `e2e/` is Playwright on the
     synthetic `dev-fixtures/`; `e2e/bench.ts` knows how to play the game.

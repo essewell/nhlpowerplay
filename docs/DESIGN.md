@@ -33,6 +33,8 @@ very few panels.
   keeps the rink and changes the boards.
 - **Results**: how it ended (lamp and house lights up only for a goal), your percentile on a printed scale with a peg,
   one sentence that separates the calls from the bounce, the real bench, then the film room.
+- **Leaderboard**: a league table on one sunk plate. Your row is painted yellow, the leader's is set larger, the lamp marks
+  a bench that scored. On Results it is the top five beside the name field.
 - **Film room**: the rink at the pause you select, your call as a solid yellow line, the better one dashed green. It
   opens on the call that cost the most. Arrow keys, Home and End move through the calls.
 - **Text pages**: title on the boards, one column, no cards.

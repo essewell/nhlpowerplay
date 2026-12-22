@@ -10,7 +10,7 @@ Owned by Claude Code. One row per step in docs/KICKOFF.md; a step is done only w
 | 3 Data into the app | all exported files validate; a scenario loads in a unit test | done | 2026-12-22 | 403 real playoff power plays; `data.test.ts` loads every one; the web build fails on a bad export |
 | 4 Screens | Playwright mobile test plays the Daily start to finish; axe shows no contrast errors | done | 2026-12-22 | New play screen (docs/DIRECTION.md). Unit tests: every board, tag and tap over fuzzed runs, the choreographer, the live table on a fake clock. e2e rewritten, 30 tests on synthetic data: whole runs by tap, by keyboard and with reduced motion; reload, skip, goal and replay, next Endless deal; axe, 44 px targets and sideways overflow on every screen of a run. All 30 pass in GitHub Actions, the only place they run |
 | 5 Grader, results, share | one pause grades in <150 ms on a mid-range phone profile | done, except the phone timing | 2026-12-22 | Exact grader, checked against raw play (`grader.mc.test.ts`). 19 ms median and 71 ms at the 95th percentile in Node on a cloud machine; no phone measured. Percentile against 2,000 simulated benches |
-| 6 Backend | server score equals client score on 1,000 fuzzed runs; RLS tests pass | deferred to v1.1 | 2026-10-18 | docs/LAUNCH.md |
+| 6 Backend | server score equals client score on 1,000 fuzzed runs; RLS tests pass | built, waiting for the hosted project | 2026-12-22 | `supabase/README.md`; LAUNCH.md, Leaderboard. 1,000 runs: `FUZZ_RUNS=1000 node --test apps/web/lib/leaderboard/server.test.ts` (CI plays 12) |
 | 7 Deploy | the 5-step audit in CLAUDE.md passes on the preview URL | on the preview (PR #2), waiting for Emmett | 2026-12-22 | Audit below. Merging to main puts it live. A PR preview serves the push before the latest one: check the `build` meta tag |
 
 ## Carry-overs
@@ -21,12 +21,13 @@ edge-case tests for every public likelihood and modes function, single `Result<T
 Closed in Steps 3 to 5: zero-length power plays, rosters, `penalties[]` and `goalie_pulled` in the export, base-rate
 validation, calendar dates, and tuning (`pacing.test.ts` holds the targets).
 
-Deferred engine edge cases: 8 (offline submit) -> Step 6; 10 (slow device) no longer applies: the grader does no rollouts.
+Deferred engine edge cases: 8 (offline submit): the name stays in the box and the run on the device, so posting again works; 10 (slow device) no longer applies: the grader does no rollouts.
 
 ## Audit, 2026-12-22 (the five steps in CLAUDE.md)
 
 1. **Intent.** Play stops when the puck reaches a stick; pass, skate, shoot (type, then a spot on the net) or a set play,
-   each with a small chance; Daily is the same for everyone, Endless is dealt; real playoff power plays. No backend.
+   each with a small chance; Daily is the same for everyone, Endless is dealt; real playoff power plays. A finished Daily can go on a leaderboard
+   that the server scores itself.
 2. **Edge cases.** One second left (a shot still fits, and the pause opens on it); a save from older odds (refused);
    storage blocked or corrupt (plays on, says so); reload in the middle; a held key; Skip in the middle of a play; a set
    play and a pass that share a man; no Daily for the date; nobody but defencemen for the draw.

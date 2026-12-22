@@ -77,6 +77,10 @@ Each step ends with its gate passing; do not start the next step until it does.
 
 **Gate:** server score equals client score on 1,000 fuzzed runs; RLS tests pass.
 
+**As built (2026-12-22):** one table and three functions in `supabase/`, called only by the site's own server
+(`POST/GET/DELETE /api/leaderboard`). No anonymous auth and no client library: a random key on the device says which
+scores are yours, and the public database keys can do nothing at all. Fewer settings, and nothing to leave open.
+
 ## Step 7 — Deploy
 
 > Deploy apps/web to Vercel (root apps/web), env vars from docs, preview per PR.

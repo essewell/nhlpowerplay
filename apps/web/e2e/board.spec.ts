@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { t } from "../lib/copy.ts";
-import { byDock, playOut, resultsKey, RUN_TIMEOUT_MS, startDaily } from "./bench.ts";
+import { byDock, overflow, playOut, resultsKey, RUN_TIMEOUT_MS, startDaily } from "./bench.ts";
 import { expectNoAxeViolations } from "./support.ts";
 
 const API = "**/api/leaderboard*";
@@ -48,4 +48,16 @@ test("the day keys walk back and forward, and never past today", async ({ page }
   await expect(page.getByText(t("board.empty.past"))).toBeVisible();
   await after.tap();
   await expect(after).toBeDisabled();
+});
+
+test("a busy board: long names and your own row below the fold all fit a phone", async ({ page }) => {
+  const names = ["Third Liner", "Cherry Picker", "WWWWWWWWWWWWWWWW", "Ice Cold", "李小龙", "Backup Goalie", "Zamboni", "Two-Way", "Rookie", "Fourth Line"];
+  const row = (i: number, name: string, you = false) => ({ rank: i, name, percentile: 100 - i, lossPts: i * 1.3, scored: i % 3 === 0, you });
+  await page.route(API, (r) => r.fulfill({ json: { date: "2099-01-01", practice: false, players: 240, rows: names.map((n, i) => row(i + 1, n)), you: row(87, "Emergency Backup", true) } }));
+  await page.goto("/leaderboard");
+  await expect(page.getByRole("row", { name: /Emergency Backup/ })).toBeVisible();
+  await expect(page.getByRole("row")).toHaveCount(names.length + 2);
+  expect(await overflow(page), "nothing sticks out sideways").toEqual([]);
+  await expectNoAxeViolations(page);
+  await page.screenshot({ path: "test-results/board-phone.png", fullPage: true });
 });

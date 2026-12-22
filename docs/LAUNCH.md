@@ -4,10 +4,13 @@ Written by Cowork, 2026-10-18. Shared doc: Claude Code ticks items and adds note
 content, data and terms items current.
 
 ## Decision: v1 scope (Emmett, 2026-10-18)
-- **Ship without the backend.** Daily and Endless run fully on the device. Results, streaks and settings are
+- **Ship without the backend** (changed 2026-12-22, see below). Daily and Endless run fully on the device. Results, streaks and settings are
   saved in localStorage. Coach percentile stays (it's computed against simulated benches on the device).
 - **Deferred to v1.1:** Step 6 (Supabase, anonymous auth, `POST /api/runs`, server scoring, global leaderboard).
   The "Global rank" line comes off the Daily tile until then (COPY.md).
+- **Leaderboard is back in v1** (Emmett, 2026-12-22: "Add a leaderboard"). The Daily only: Endless deals everybody
+  different power plays. Ranked on coach percentile, then chance given up. The game still runs fully on the device and is
+  complete without it. See Leaderboard below.
 - **Data scope:** playoffs only, 2009-10 onward (see DATA_STATUS.md). No pre-2009 moments in v1.
 
 ## Parallel tracks
@@ -22,8 +25,21 @@ content, data and terms items current.
 | G. NHL terms review | Cowork summary below; Emmett decides | done (summary) |
 
 ## Hosting decision (Emmett, 2026-10-18)
-Netlify instead of Vercel: personal team `essewell`, Free plan. No API routes are needed in v1 (no backend), so the site
+Netlify instead of Vercel: personal team `essewell`, Free plan. Only `/api/leaderboard` runs on the server, so the site
 can be static or use the Next.js runtime, whichever the app session's build needs.
+
+## Leaderboard
+- **Score:** the browser sends its calls, never a score. The server finds that day's power play itself, replays the calls
+  on the same engine and grades them with the same grader (`lib/leaderboard/score.ts`).
+- **What that cannot stop:** the game runs on the player's device with a known seed, so someone who reads the code can work
+  out the best calls. Clearing the browser gives another try. Both are open on purpose: closing them needs accounts.
+- **Names:** 2 to 16 letters, digits, spaces, hyphens and apostrophes, and a short word list. For the rest set `hidden` on
+  the row in the Supabase table editor.
+- **Floods:** 20 posts a day from one connection, counted by a keyed hash that is wiped later.
+- **States:** no settings: the board says it isn't up yet and Results doesn't mention it. Previews: a practice board in the
+  server's memory. Production with both settings: the real one. Setting it up: `supabase/README.md`.
+- **After launch:** a change to the engine or the ratings needs `RUN_VERSION`, as before. Players on a page from before the
+  deploy are told their run can't be scored any more.
 
 ## Go / no-go checklist
 Data
@@ -45,6 +61,12 @@ App
 - [ ] Offline: run finishes and is saved locally
 - [x] No synthetic fixture bundled in production (build fails if one is)
 - [x] No hard-coded years, stats or names: everything from export + COPY.md
+
+Leaderboard
+- [x] Server score equals client score on 1,000 random runs of real Dailies; the public roles can do nothing (tests in CI)
+- [x] Played, posted and read back on the deploy preview's practice board
+- [ ] Hosted project PowerPlay has the migration (`supabase/README.md`), and never any other project
+- [ ] `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (secret) set in Netlify for production, then one score posted and taken down live
 
 Content and legal
 - [ ] Privacy + Terms pages live and accurate to what v1 actually does (no analytics/ads unless the policy is updated).
