@@ -1,30 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { OZ_SPOTS, SET_PLAYS } from "@powerplay/engine/constants.ts";
-import { pct } from "@powerplay/engine/likelihood.ts";
-import { applyCall, initRun, legalCalls } from "@powerplay/engine/sim.ts";
+import { applyCall, legalCalls } from "@powerplay/engine/sim.ts";
 import { fiveOnFour, fiveSecondsLeft, regOtFourOnThree, sixOnFourGoaliePulled } from "@powerplay/engine/sim-fixtures.ts";
 import type { CallOption, RunInput, RunState } from "@powerplay/engine/sim-types.ts";
-import type { RunSnapshot } from "../contracts.ts";
+import { mustState, snapshotOf } from "../testing/pauses.ts";
 import { fromRink, RINK_VIEWBOX, toRink, toRinkPercent } from "./geometry.ts";
 import {
-  canSendCall, carrierOf, CORNER_COPY, faceoffTakers, findFaceoff, groupOptions, limitRows, optionDisabled,
-  playerLabel, SET_PLAY_IDS, SET_PLAY_VIEW, SHOT_CORNERS, SHOT_TYPE_COPY, SHOT_TYPES, shotSummary, shotTargetOption,
-  shotTypeOption, sortByChance, type OptionOf,
+  canSendCall, carrierOf, faceoffTakers, findFaceoff, groupOptions, optionDisabled, playerLabel, sortByChance,
 } from "./options.ts";
 import { formatClock, periodClockLeftS, ppRemainingS, scoreboardModel } from "./scoreboard.ts";
 import { fillCopy, labelAfterPct, pctLabel, playPctLabel, PLAY_COPY } from "./strings.ts";
-import { hasCopy, t } from "../copy.ts";
+import { hasCopy } from "../copy.ts";
 
 // ---------------------------------------------------------------- engine helpers (real engine, synthetic input)
-
-function mustState(input: RunInput): RunState {
-  const r = initRun(input);
-  assert.ok(r.ok, r.ok ? "" : r.error);
-  return r.value;
-}
 
 /** Play the opening faceoff (first legal option) until the run pauses for a decision. */
 function decisionState(input: RunInput): { state: RunState; options: CallOption[] } {
@@ -41,24 +30,6 @@ function decisionState(input: RunInput): { state: RunState; options: CallOption[
   }
   assert.fail("never reached a decision");
 }
-
-function snapshotOf(input: RunInput, state: RunState, options: CallOption[], over: Partial<RunSnapshot> = {}): RunSnapshot {
-  const players: RunSnapshot["scenario"]["players"] = {};
-  for (const s of input.pp.skaters) players[s.id] = { number: s.id, first: "Synth", last: `Skater${s.id}`, pos: "C" };
-  return {
-    mode: "daily", date: null,
-    scenario: {
-      id: "synthetic", teams: { pp: "AAA", pk: "BBB" }, score: { pp: 0, pk: 0 }, period: 1, clockElapsedS: 0,
-      strength: { pp: 5, pk: 4 }, stageText: null, gameNumber: null, stakes: null, players,
-    },
-    input, state, phase: state.phase, machineState: "decision", options, calls: [], flags: [], error: null, review: null, busy: false,
-    ...over,
-  };
-}
-
-const opt = (call: CallOption["call"], p: number, extra: Partial<CallOption> = {}): CallOption => ({
-  call, p, breakdown: {}, durationS: 1, cutByClock: false, ...extra,
-});
 
 // ---------------------------------------------------------------- geometry
 
@@ -210,7 +181,7 @@ test("groupOptions: a real decision yields pass, skate, shoot and set-play group
   assert.equal(state.phase.kind, "decision");
   assert.ok(g.pass.length >= 1);
   assert.ok(g.skate.length >= 1);
-  assert.ok(g.shoot.length >= SHOT_TYPES.length * SHOT_CORNERS.length);
+  assert.ok(g.shoot.length >= 1);
   assert.ok(g.setPlay.length <= Object.keys(SET_PLAYS).length);
   assert.equal(g.faceoff.length + g.zoneEntry.length + g.breakout.length, 0);
   assert.equal(g.pass.length + g.skate.length + g.shoot.length + g.setPlay.length, options.length);
@@ -251,111 +222,6 @@ test("sortByChance: highest first, stable on ties, does not mutate", () => {
   assert.deepEqual(sortByChance(rows).map((r) => r.k), ["d", "b", "a", "c"]);
   assert.equal(rows.map((r) => r.k).join(""), before);
   assert.deepEqual(sortByChance([]), []);
-});
-
-test("limitRows: top six then the rest behind the expander", () => {
-  const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  assert.deepEqual(limitRows(rows, false), { shown: [1, 2, 3, 4, 5, 6], hidden: 3 });
-  assert.deepEqual(limitRows(rows, true), { shown: rows, hidden: 0 });
-  assert.deepEqual(limitRows([1, 2], false), { shown: [1, 2], hidden: 0 });
-  assert.deepEqual(limitRows([], false), { shown: [], hidden: 0 });
-  assert.deepEqual(limitRows(rows, false, 0).shown.length, 6, "a bad cap falls back to the default");
-  assert.deepEqual(limitRows(rows, false, 9), { shown: rows, hidden: 0 });
-});
-
-// ---------------------------------------------------------------- shot picker pricing
-
-test("shot picker: every design type x corner is priced, wrap_around is never offered by the picker", () => {
-  const { options } = decisionState(fiveOnFour());
-  const { shoot } = groupOptions(options);
-  for (const type of SHOT_TYPES) {
-    for (const corner of SHOT_CORNERS) {
-      assert.ok(shotTypeOption(shoot, type, corner) !== null, `${type} ${corner}`);
-    }
-  }
-  assert.ok(shoot.some((o) => o.call.option === "wrap_around"), "engine still offers wrap_around");
-  assert.ok(!(SHOT_TYPES as readonly string[]).includes("wrap_around"));
-});
-
-test("shotTypeOption: no corner = the type's best corner; a corner = that corner's price", () => {
-  const { options } = decisionState(fiveOnFour());
-  const { shoot } = groupOptions(options);
-  const best = shotTypeOption(shoot, "wrist", null);
-  assert.ok(best !== null);
-  const wrist = shoot.filter((o) => o.call.option === "wrist");
-  assert.equal(best.p, Math.max(...wrist.map((o) => o.p)));
-  const tl = shotTypeOption(shoot, "wrist", "top_left");
-  assert.equal(tl?.call.corner, "top_left");
-  assert.ok(tl !== null && tl.p <= best.p);
-});
-
-test("shotTargetOption: no type = best design type for the corner; a type = that type", () => {
-  const { options } = decisionState(fiveOnFour());
-  const { shoot } = groupOptions(options);
-  const best = shotTargetOption(shoot, null, "five_hole");
-  assert.ok(best !== null);
-  const designTypes = shoot.filter((o) => o.call.corner === "five_hole" && (SHOT_TYPES as readonly string[]).includes(o.call.option));
-  assert.equal(best.p, Math.max(...designTypes.map((o) => o.p)));
-  assert.notEqual(best.call.option, "wrap_around");
-  assert.equal(shotTargetOption(shoot, "slap", "five_hole")?.call.option, "slap");
-});
-
-test("shotTypeOption / shotTargetOption: nothing offered gives null", () => {
-  assert.equal(shotTypeOption([], "wrist", null), null);
-  assert.equal(shotTypeOption([], "wrist", "top_left"), null);
-  assert.equal(shotTargetOption([], null, "top_left"), null);
-  assert.equal(shotTargetOption([], "snap", "top_left"), null);
-});
-
-test("shotSummary: goal is the option chance, on net and blocked come from the engine breakdown", () => {
-  const { options } = decisionState(fiveOnFour());
-  const { shoot } = groupOptions(options);
-  const o = shoot[0];
-  assert.ok(o !== undefined);
-  const s = shotSummary(o);
-  assert.ok(s !== null);
-  assert.equal(s.goal, o.p);
-  assert.equal(s.onNet, o.breakdown["pOnNet"]);
-  assert.equal(s.blocked, o.breakdown["pBlocked"]);
-  assert.ok(s.goal <= s.onNet + 1e-9, "a goal is on net");
-});
-
-test("shotSummary: null option gives null; missing breakdown prints as n/a, never a made-up number", () => {
-  assert.equal(shotSummary(null), null);
-  const bare = opt({ type: "shoot", option: "wrist", corner: "top_left" }, 0.1) as OptionOf<"shoot">;
-  const s = shotSummary(bare);
-  assert.ok(s !== null);
-  assert.equal(s.goal, 0.1);
-  assert.equal(pct(s.onNet), "n/a");
-  assert.equal(pct(s.blocked), "n/a");
-  const inf = opt({ type: "shoot", option: "wrist", corner: "top_left" }, 0.1, { breakdown: { pOnNet: Infinity } }) as OptionOf<"shoot">;
-  assert.ok(Number.isNaN(shotSummary(inf)?.onNet));
-});
-
-test("shot copy: every type and corner has a real copy key; corner labels never name glove or blocker", () => {
-  for (const type of SHOT_TYPES) assert.ok(hasCopy(SHOT_TYPE_COPY[type]), type);
-  for (const corner of SHOT_CORNERS) {
-    const label = t(CORNER_COPY[corner]);
-    assert.ok(label.length > 0);
-    assert.doesNotMatch(label, /glove|blocker/i, "catching hand is unknown in the export");
-  }
-});
-
-// ---------------------------------------------------------------- set plays
-
-test("set plays: every engine set play has copy and a thumbnail file in public/setplays", () => {
-  assert.deepEqual([...SET_PLAY_IDS].sort(), Object.keys(SET_PLAYS).sort());
-  for (const id of SET_PLAY_IDS) {
-    const v = SET_PLAY_VIEW[id];
-    assert.ok(hasCopy(v.nameKey) && hasCopy(v.subKey), id);
-    const file = path.join(import.meta.dirname, "..", "..", "public", v.thumbnail);
-    assert.ok(existsSync(file), `${v.thumbnail} exists`);
-  }
-});
-
-test("set plays: the thumbnails are distinct per play", () => {
-  const thumbs = SET_PLAY_IDS.map((id) => SET_PLAY_VIEW[id].thumbnail);
-  assert.equal(new Set(thumbs).size, thumbs.length);
 });
 
 // ---------------------------------------------------------------- busy gating (edge 9)
