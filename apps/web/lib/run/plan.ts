@@ -23,7 +23,7 @@ import type { Mode } from "../contracts.ts";
 import { pickDaily } from "../daily.ts";
 import type { DataSource } from "../data.ts";
 import {
-  clearRun, readFormationPref, readQueue, readRun, storedFormation, writeQueue, writeRun, type QueueState, type StoredRun,
+  clearRun, readFormationPref, readQueue, readRun, RUN_VERSION, writeQueue, writeRun, type QueueState, type StoredRun,
 } from "./persistence.ts";
 import type { KeyValueStore } from "./store.ts";
 
@@ -58,7 +58,7 @@ export interface PlanOpts {
 }
 
 function planFromStored(s: StoredRun): RunPlan {
-  return { mode: s.mode, date: s.date, scenarioId: s.scenarioId, seed: s.seed, formation: storedFormation(s), calls: s.calls, ended: s.ended, resumed: true };
+  return { mode: s.mode, date: s.date, scenarioId: s.scenarioId, seed: s.seed, formation: s.formation, calls: s.calls, ended: s.ended, resumed: true };
 }
 
 /** Stored run, or null. A corrupt value is reported with console.warn, discarded, and treated as absent. */
@@ -74,7 +74,7 @@ function loadStored(store: KeyValueStore, mode: Mode, ignore: boolean): StoredRu
 function persistFresh(store: KeyValueStore, plan: RunPlan): RunPlan {
   if (plan.seed !== null) {
     writeRun(store, {
-      v: 1, mode: plan.mode, date: plan.date, scenarioId: plan.scenarioId, seed: plan.seed,
+      v: RUN_VERSION, mode: plan.mode, date: plan.date, scenarioId: plan.scenarioId, seed: plan.seed,
       formation: plan.formation, calls: [], ended: false,
     });
   }
@@ -119,10 +119,17 @@ async function nextFromQueue(deps: PlanDeps): Promise<Result<{ id: string; runSe
     const skipped = queue.value.next();
     if (!skipped.ok) return skipped;
   }
-  const id = queue.value.next();
+  // Never hand out today's Daily before it is played.
+  const daily = pickDaily(deps.today(), bundle.value.schedule, bundle.value.endlessIndex);
+  let served = state.served;
+  let id = queue.value.next();
+  if (id.ok && daily.ok && pool.length > 1 && id.value === daily.value.scenarioId) {
+    served++;
+    id = queue.value.next();
+  }
   if (!id.ok) return id;
-  writeQueue(deps.store, { v: 1, seed: state.seed, served: state.served + 1 });
-  return ok({ id: id.value, runSeed: fnv1a(`${state.seed}:${state.served}`) });
+  writeQueue(deps.store, { v: 1, seed: state.seed, served: served + 1 });
+  return ok({ id: id.value, runSeed: fnv1a(`${state.seed}:${served}`) });
 }
 
 async function planEndless(requestedId: string | null, deps: PlanDeps, opts: PlanOpts): Promise<Result<RunPlan>> {

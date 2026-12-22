@@ -37,7 +37,7 @@ python -m pipeline.build ingest --seasons all --types 3                 # playof
 python -m pipeline.build ingest --seasons all --types 2,3               # full build
 python -m pipeline.build ratings
 python -m pipeline.build curate
-python -m pipeline.build schedule --start 2026-11-01
+python -m pipeline.build schedule --start 2026-12-22
 python -m pipeline.build export                                         # -> data/export/*.json
 ```
 
@@ -64,7 +64,7 @@ shift charts, and logs any it has to exclude to `data/schedule_failures.log`.
 | `base_rates.json` | P(goal) per PP shot type x distance bucket, with counts |
 | `shooter_ratings.json`, `goalie_ratings.json`, `faceoff_ratings.json`, `playmaker_ratings.json` | Per player, per season and `all`; multipliers + 40-99 display rating + low-sample flag |
 | `scenarios/<id>.json` | One file per scenario, same shape for curated and mined: real teams, on-ice units (validated against the strength), PP bench, score, clock, PP time left, penalty box, goalie pulled, hidden real outcome. Files not in the current index are removed on export |
-| `schedule.json` | Daily mode: one scenario per date, identical for everyone (curated first, then mined) |
+| `schedule.json` | Daily mode: one scenario per date, identical for everyone. Day 1 is the first moment in `curated_moments.json`; the others follow in file order every 9-10 days, the mined pool is shuffled around them (`scenarios.daily_schedule`). `python -m pipeline.build reschedule --start <date>` rewrites only this file, without the DB |
 | `endless_index.json` | Endless mode pool |
 
 ## Rating math

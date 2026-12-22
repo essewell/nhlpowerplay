@@ -2,10 +2,11 @@
 
 /**
  * Data for the Home screen. Main thread only.
- *  - useDaily: today's Daily plus the numbers the men on the ice wore (for the poster), and a retry.
+ *  - useDaily: today's Daily plus its engine input (for the poster), and a retry.
  *  - useHistory: this device's finished runs, read on the client only so the server HTML matches.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { RunInput } from "@powerplay/engine/sim-types.ts";
 import type { DailyInfo, Loadable } from "../../lib/contracts.ts";
 import { getDaily } from "../../lib/daily.ts";
 import { defaultSource } from "../../lib/data.ts";
@@ -14,21 +15,20 @@ import { browserStore } from "../../lib/run/browser.ts";
 import { readDailyHistory, STORAGE_KEYS } from "../../lib/run/persistence.ts";
 
 export interface HomeDaily extends DailyInfo {
-  /** Jersey numbers of your men on the ice, in on-ice order. */
-  numbers: (number | null)[];
+  /** Engine input, for the poster: it sets the men up by the jobs they suit. */
+  input: RunInput;
 }
 
 const LOADING: Loadable<HomeDaily> = { status: "loading" };
 
-/** getDaily has already fetched the scenario, so the second read comes from the source's cache. */
+/** getDaily has already fetched the ratings and the scenario, so the second read comes from the source's cache. */
 async function loadDaily(): Promise<Loadable<HomeDaily>> {
   const source = defaultSource();
   const daily = await getDaily(source);
   if (daily.status !== "ready") return daily;
-  const sc = await source.scenario(daily.value.scenario.id);
-  if (!sc.ok) return { status: "error", message: sc.error };
-  const numbers = sc.value.pp.skaters.slice(0, daily.value.scenario.strength.pp).map((s) => s.number);
-  return { status: "ready", value: { ...daily.value, numbers } };
+  const run = await source.runInput(daily.value.scenario.id);
+  if (!run.ok) return { status: "error", message: run.error };
+  return { status: "ready", value: { ...daily.value, input: run.value.loaded.input } };
 }
 
 export function useDaily(): [Loadable<HomeDaily>, () => void] {

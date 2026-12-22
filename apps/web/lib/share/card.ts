@@ -71,6 +71,11 @@ export function paintCard(ctx: Ctx, d: CardData, family: string): void {
     ctx.fillStyle = PAINT.board;
     ctx.textAlign = "right";
     ctx.font = wide(800)(34);
+    // Keylined like the wordmark: the crowd behind it is white when the house lights are up.
+    ctx.lineWidth = 10;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = PAINT.ink;
+    ctx.strokeText(`No. ${d.number}`, CARD.w - PAD, 72);
     ctx.fillText(`No. ${d.number}`, CARD.w - PAD, 72);
     ctx.textAlign = "left";
   }

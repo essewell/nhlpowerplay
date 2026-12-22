@@ -5,7 +5,7 @@ import type { Loadable, Mode, RunSnapshot } from "../contracts.ts";
 import { TEST_BASE, fixtureSource, firstOption, makeFiles, SCENARIO_A } from "../testing/fixtures.ts";
 import { RunController, type ControllerDeps } from "./controller.ts";
 import {
-  parseStoredRun, readFormationPref, readRun, setStoredFormation, STORAGE_KEYS, storedFormation, writeFormationPref,
+  parseStoredRun, readFormationPref, readRun, setStoredFormation, STORAGE_KEYS, writeFormationPref,
   writeRun, type StoredRun,
 } from "./persistence.ts";
 import { planRun } from "./plan.ts";
@@ -13,7 +13,7 @@ import { createMemoryStore, createStore, type KeyValueStore } from "./store.ts";
 import { InlineTransport } from "./transport.ts";
 
 const run = (patch: Partial<StoredRun> = {}): StoredRun => ({
-  v: 1, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, calls: [], ended: false, ...patch,
+  v: 2, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "umbrella", calls: [], ended: false, ...patch,
 });
 
 // ---------------------------------------------------------------- persistence
@@ -23,32 +23,24 @@ test("formation: a stored run keeps its starting formation through write and rea
   writeRun(store, run({ formation: "overload" }));
   const back = readRun(store, "daily");
   assert.ok(back.ok && back.value !== null);
-  assert.equal(storedFormation(back.value), "overload");
+  assert.equal(back.value.formation, "overload");
 });
 
-test("formation edge: an old run saved before formations existed replays with umbrella", () => {
-  const old = { v: 1, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 1, calls: [], ended: false };
-  const parsed = parseStoredRun(old, "daily");
-  assert.ok(parsed.ok);
-  assert.equal(parsed.value.formation, "umbrella");
-  assert.equal(storedFormation({}), "umbrella");
-});
-
-test("formation edge: an unknown or non-string stored formation is a corrupt run, not a silent default", () => {
-  for (const bad of ["box", 5, null, ""]) {
+test("formation edge: an unknown, missing or non-string stored formation is a corrupt run, not a silent default", () => {
+  for (const bad of ["box", 5, null, "", undefined]) {
     assert.equal(parseStoredRun({ ...run(), formation: bad }, "daily").ok, false, String(bad));
   }
 });
 
-test("formation preference: per mode, default umbrella, junk ignored, survives a blocked store in-session", () => {
+test("formation preference: per mode, default 1-3-1, junk ignored, survives a blocked store in-session", () => {
   const store = createMemoryStore();
-  assert.equal(readFormationPref(store, "daily"), "umbrella");
+  assert.equal(readFormationPref(store, "daily"), "one_three_one");
   writeFormationPref(store, "daily", "spread");
-  writeFormationPref(store, "endless", "one_three_one");
+  writeFormationPref(store, "endless", "umbrella");
   assert.equal(readFormationPref(store, "daily"), "spread");
-  assert.equal(readFormationPref(store, "endless"), "one_three_one");
+  assert.equal(readFormationPref(store, "endless"), "umbrella");
   store.set(STORAGE_KEYS.formation("daily"), "not-a-formation");
-  assert.equal(readFormationPref(store, "daily"), "umbrella");
+  assert.equal(readFormationPref(store, "daily"), "one_three_one");
   const blocked = createStore(() => {
     throw new Error("SecurityError");
   });
@@ -74,7 +66,7 @@ test("formation edge: setStoredFormation refuses once a call exists, with no run
   const back = readRun(store, "daily");
   assert.ok(back.ok && back.value !== null);
   assert.equal(back.value.formation, "umbrella", "unchanged");
-  assert.equal(readFormationPref(store, "daily"), "umbrella", "pref not touched by a refused change");
+  assert.equal(readFormationPref(store, "daily"), "one_three_one", "pref not touched by a refused change");
   store.set(STORAGE_KEYS.run("daily"), "{{{");
   assert.equal(setStoredFormation(store, "daily", "spread").ok, false);
 });
@@ -99,7 +91,7 @@ test("formation: a fresh plan starts with the mode's remembered formation and sa
   assert.equal(a.plan.seed, b.plan.seed, "everyone gets the same Daily seed");
 });
 
-test("formation edge: resuming uses the stored formation, not the preference; an old save resumes with umbrella", async () => {
+test("formation edge: resuming uses the stored formation, not the preference", async () => {
   const store = createMemoryStore();
   writeRun(store, run({ formation: "one_three_one" }));
   writeFormationPref(store, "daily", "spread");
@@ -107,13 +99,6 @@ test("formation edge: resuming uses the stored formation, not the preference; an
   const resumed = await planRun("daily", null, deps);
   assert.ok(resumed.ok && resumed.value.resumed);
   assert.equal(resumed.value.formation, "one_three_one");
-  const oldStore = createMemoryStore();
-  oldStore.set(STORAGE_KEYS.run("daily"), JSON.stringify({
-    v: 1, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 5, calls: [], ended: false,
-  }));
-  const old = await planRun("daily", null, { ...deps, store: oldStore });
-  assert.ok(old.ok && old.value.resumed);
-  assert.equal(old.value.formation, "umbrella");
 });
 
 // ---------------------------------------------------------------- controller
@@ -163,18 +148,18 @@ async function playOne(ctl: RunController): Promise<RunSnapshot> {
 test("controller: the starting formation is chosen in the intro, saved with the run and played with", async () => {
   const d = deps();
   const ctl = await open(d);
-  assert.equal((await until(ctl, () => true)).input.settings.formation, "umbrella");
-  ctl.controls.setFormation("one_three_one");
-  const chosen = await until(ctl, (x) => x.input.settings.formation === "one_three_one");
+  assert.equal((await until(ctl, () => true)).input.settings.formation, "one_three_one");
+  ctl.controls.setFormation("umbrella");
+  const chosen = await until(ctl, (x) => x.input.settings.formation === "umbrella");
   assert.equal(chosen.machineState, "intro");
   const saved = readRun(d.store, "daily");
   assert.ok(saved.ok && saved.value !== null);
-  assert.equal(saved.value.formation, "one_three_one");
+  assert.equal(saved.value.formation, "umbrella");
   const mid = await playOne(ctl);
-  assert.equal(mid.input.settings.formation, "one_three_one");
+  assert.equal(mid.input.settings.formation, "umbrella");
   const after = readRun(d.store, "daily");
   assert.ok(after.ok && after.value !== null);
-  assert.equal(after.value.formation, "one_three_one");
+  assert.equal(after.value.formation, "umbrella");
   assert.equal(after.value.calls.length, 1);
   ctl.dispose();
 });
@@ -200,24 +185,24 @@ test("controller edge: the formation cannot change after START", async () => {
   ctl.controls.setFormation("overload");
   const s = await until(ctl, (x) => x.machineState !== "intro");
   await new Promise((r) => setTimeout(r, 30));
-  assert.equal(s.input.settings.formation, "umbrella");
+  assert.equal(s.input.settings.formation, "one_three_one");
   const saved = readRun(d.store, "daily");
   assert.ok(saved.ok);
-  assert.equal(saved.value?.formation, "umbrella", "storage and play agree");
+  assert.equal(saved.value?.formation, "one_three_one", "storage and play agree");
   ctl.dispose();
 });
 
 test("controller edge: the choice is remembered for the next Endless run; Daily keeps its own preference", async () => {
   const store = createMemoryStore();
   const ctl = await open(deps(store), "endless");
-  ctl.controls.setFormation("one_three_one");
-  await until(ctl, (x) => x.input.settings.formation === "one_three_one");
+  ctl.controls.setFormation("umbrella");
+  await until(ctl, (x) => x.input.settings.formation === "umbrella");
   ctl.controls.playAgain();
-  const next = await until(ctl, (x) => x.machineState === "intro" && x.input.settings.formation === "one_three_one");
+  const next = await until(ctl, (x) => x.machineState === "intro" && x.input.settings.formation === "umbrella");
   assert.equal(next.mode, "endless");
   ctl.dispose();
   const daily = await open(deps(store), "daily");
-  assert.equal((await until(daily, () => true)).input.settings.formation, "umbrella");
+  assert.equal((await until(daily, () => true)).input.settings.formation, "one_three_one");
   daily.dispose();
 });
 
@@ -227,9 +212,9 @@ test("controller edge: setFormation before the run is ready, or to the current o
   ctl.controls.setFormation("spread");
   await ctl.init();
   const s = await until(ctl, () => true);
-  assert.equal(s.input.settings.formation, "umbrella");
+  assert.equal(s.input.settings.formation, "one_three_one");
   const before = d.store.get(STORAGE_KEYS.run("daily"));
-  ctl.controls.setFormation("umbrella");
+  ctl.controls.setFormation("one_three_one");
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(d.store.get(STORAGE_KEYS.run("daily")), before);
   ctl.dispose();

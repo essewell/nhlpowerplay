@@ -61,6 +61,7 @@ test("availableFormations: the engine's formations in picker order; a table miss
   assert.deepEqual(availableFormations(), [...FORMATION_ORDER]);
   assert.deepEqual(availableFormations({ spread: {}, umbrella: {} }), ["umbrella", "spread"]);
   assert.deepEqual(availableFormations({}), [DEFAULT_FORMATION]);
+  assert.equal(DEFAULT_FORMATION, "one_three_one");
 });
 
 test("every engine formation yields a diagram for 4, 5 and 6 skaters on both sides, and the UI knows its name", () => {

@@ -25,7 +25,7 @@ function ResultsSkeleton() {
   return (
     <main className="flex w-full flex-col">
       <SiteHeader />
-      <div className="h-[230px] sm:h-[320px] lg:h-[400px]" />
+      <div className="h-[230px] sm:h-[320px] lg:h-[440px]" />
       <section className="boards relative" aria-busy="true">
         <p role="status" className="mx-auto m-0 min-h-[120px] w-full max-w-[1200px] px-4 py-5 text-[17px] font-medium sm:px-6">
           {t("results.loading.run")}

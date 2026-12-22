@@ -12,7 +12,7 @@ import type { Call, PpFormationName } from "@powerplay/engine/sim-types.ts";
 import type { Loadable, Mode, RunControls, RunSnapshot } from "../contracts.ts";
 import type { DataSource } from "../data.ts";
 import type { FromHost, RunInit } from "./host.ts";
-import { clearRun, setStoredFormation, writeRun } from "./persistence.ts";
+import { clearRun, RUN_VERSION, setStoredFormation, writeRun } from "./persistence.ts";
 import { planRun, type PlanDeps, type PlanOpts, type RunPlan } from "./plan.ts";
 import type { KeyValueStore } from "./store.ts";
 import type { Transport } from "./transport.ts";
@@ -132,7 +132,7 @@ export class RunController {
   private persist(s: RunSnapshot): void {
     if (s.machineState === "intro" && s.calls.length === 0) return;
     writeRun(this.deps.store, {
-      v: 1, mode: s.mode, date: s.date, scenarioId: s.scenario.id, seed: s.input.seed,
+      v: RUN_VERSION, mode: s.mode, date: s.date, scenarioId: s.scenario.id, seed: s.input.seed,
       formation: s.input.settings.formation, calls: s.calls, ended: s.machineState === "ended",
     });
   }

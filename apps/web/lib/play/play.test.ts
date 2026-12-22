@@ -51,7 +51,7 @@ function snapshotOf(input: RunInput, state: RunState, options: CallOption[], ove
       id: "synthetic", teams: { pp: "AAA", pk: "BBB" }, score: { pp: 0, pk: 0 }, period: 1, clockElapsedS: 0,
       strength: { pp: 5, pk: 4 }, stageText: null, gameNumber: null, stakes: null, players,
     },
-    input, state, phase: state.phase, machineState: "decision", options, calls: [], flags: [], error: null, busy: false,
+    input, state, phase: state.phase, machineState: "decision", options, calls: [], flags: [], error: null, review: null, busy: false,
     ...over,
   };
 }

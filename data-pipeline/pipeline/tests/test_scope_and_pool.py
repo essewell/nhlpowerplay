@@ -379,7 +379,9 @@ class TestShiftlessGameEndToEnd(unittest.TestCase):
                 with conn:
                     conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)",
                                  ("2016030153-p4-0044", "mined", 1.0, "{}"))      # old zero-length pick
-                    conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)", ("curated-x", "curated", 0.0, "{}"))
+                    conn.execute("INSERT INTO scenarios VALUES (?,?,?,?)", ("curated-x", "curated", 0.0, json.dumps(
+                        {"id": "curated-x", "game": {"nhl_game_id": 2023030111}, "pp": {"abbrev": "AAA"}, "pk": {"abbrev": "BBB"},
+                         "state": {"period": 1, "clock_elapsed_s": 0, "score": {"pp": 0, "pk": 0}}})))
                 with contextlib.redirect_stdout(io.StringIO()), patch.object(config, "ROOT", Path(d)):
                     self.assertEqual(build.cmd_schedule(conn, date(2026, 11, 1), NhlClient(cache_dir=Path(d), offline=True)), 0)
                 left = {sid for (sid,) in conn.execute("SELECT scenario_id FROM scenarios")}

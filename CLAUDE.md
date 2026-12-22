@@ -16,7 +16,8 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
   browser and in `POST /api/runs` on the server for official scoring.
 - `data-pipeline/` — Python 3.10+, stdlib only. Builds the scenario/ratings DB from NHL
   play-by-play 2015-16..2025-26 and exports JSON. Never called at runtime.
-- `data-pipeline/data/export/` — pipeline output; copied into `apps/web/public/data/`.
+- `data-pipeline/data/export/` — pipeline output, committed; `apps/web` predev/prebuild
+  copies it into the gitignored `apps/web/public/data/` (`data-sync.ts`; a bad export fails the build).
 
 ## Data truth rules
 - Real (from PBP): scenarios, on-ice units, base P(goal) by shot type x distance, shooter
@@ -40,4 +41,5 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
 - Engine tests: `node --test "packages/engine/src/*.test.ts"`
 - Pipeline tests: `cd data-pipeline; python -m unittest discover -s pipeline/tests -t .`
 - Pipeline: `cd data-pipeline; python -m pipeline.build probe --game-id 2023020204 --date 2023-11-10`
-  then `ingest --seasons all --types 3`, `ratings`, `curate`, `schedule --start <date>`, `export`
+  then `ingest --seasons all --types 3`, `ratings`, `curate`, `schedule --start <date>`, `export`;
+  `reschedule --start <date>` reorders only the exported schedule.json (no DB)

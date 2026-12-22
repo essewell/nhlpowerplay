@@ -11,6 +11,7 @@ Pure except for client I/O; not thread-safe only through the shared client.
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 from . import config
 from .nhl_client import NhlClient, need
 from .parse import GameHeader, mmss_to_seconds, parse_events, parse_header, parse_roster
+from .ratings import season_of
 from .segments import OUTCOME_CARRIED, OUTCOME_GOAL, PpSegment, build_segments
 
 
@@ -243,11 +245,80 @@ def mine(segments: list[dict[str, Any]], limit: int = config.DAILY_POOL_SIZE) ->
     return pool[:limit]
 
 
-def daily_schedule(curated_ids: list[str], mined_ids: list[str], start: date) -> list[dict[str, str]]:
-    """Curated moments first, then mined. One scenario per calendar day, no repeats."""
-    seen: set[str] = set()
-    ordered = [i for i in curated_ids + mined_ids if not (i in seen or seen.add(i))]
-    return [{"date": (start + timedelta(days=n)).isoformat(), "scenario_id": sid} for n, sid in enumerate(ordered)]
+def late_and_close(scen: dict[str, Any]) -> bool:
+    """Third period or overtime, within one goal. O(1)."""
+    state = scen["state"]
+    return (state["period"] >= config.LATE_PERIOD
+            and abs(state["score"]["pp"] - state["score"]["pk"]) <= config.CLOSE_GAME_MAX_DIFF)
+
+
+def _moment_key(scen: dict[str, Any]) -> tuple[int, int, str, int]:
+    """Same game, period and end = the same real power play, wherever in it the scenario starts. O(1).
+    Without a recorded end (not exported yet), only the same start counts as the same."""
+    end_t = (scen.get("real_outcome") or {}).get("end_t")
+    mark = ("start", scen["state"]["clock_elapsed_s"]) if end_t is None else ("end", end_t)
+    return scen["game"]["nhl_game_id"], scen["state"]["period"], *mark
+
+
+def distinct(scens: list[dict[str, Any]], curated_ids: list[str]) -> list[dict[str, Any]]:
+    """One scenario per real power play: the curated one, else the one that starts earliest. O(N log N)."""
+    curated = set(curated_ids)
+    kept: dict[tuple[int, int, str, int], dict[str, Any]] = {}
+    for s in sorted(scens, key=lambda s: (s["id"] not in curated, s["state"]["clock_elapsed_s"], s["id"])):
+        kept.setdefault(_moment_key(s), s)
+    return list(kept.values())
+
+
+def schedule_clash(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """True if two scenarios may not sit on consecutive days: a shared team or the same season. O(1)."""
+    teams = {a["pp"]["abbrev"], a["pk"]["abbrev"]} & {b["pp"]["abbrev"], b["pk"]["abbrev"]}
+    return bool(teams) or season_of(a["game"]["nhl_game_id"]) == season_of(b["game"]["nhl_game_id"])
+
+
+def daily_schedule(scens: list[dict[str, Any]], curated_ids: list[str], start: date) -> list[dict[str, str]]:
+    """Order every scenario once, one per calendar day from `start`. Deterministic; input order is irrelevant.
+
+    - Curated moments keep the order of `curated_ids` (the first is day 1), one every
+      CURATED_SPACING_DAYS. Curated ids without a scenario are ignored.
+    - The rest are shuffled by a seeded hash, then taken greedily: the first one that shares no team
+      and no season with its neighbours. Late-and-close ones go first for LATE_CLOSE_FIRST_DAYS.
+    - A second scenario from the same real power play is dropped (see distinct).
+    - If the greedy pass gets stuck, the next of SCHEDULE_ATTEMPTS shuffles is tried; the order with the
+      fewest clashes wins, so a clash remains only when no attempt avoided it.
+    O(A x N^2) worst case for A attempts; in practice O(N) scans of a few candidates each.
+    """
+    by_id = {s["id"]: s for s in distinct(scens, curated_ids)}
+    curated = [by_id[i] for i in dict.fromkeys(curated_ids) if i in by_id]
+    curated_set = {s["id"] for s in curated}
+    rest = [s for sid, s in by_id.items() if sid not in curated_set]
+    slots = {math.ceil(n * config.CURATED_SPACING_DAYS): s for n, s in enumerate(curated)}
+
+    best: list[dict[str, Any]] = []
+    best_clashes = len(by_id) + 1
+    for attempt in range(config.SCHEDULE_ATTEMPTS):
+        def shuffled(s: dict[str, Any], salt: int = attempt) -> str:
+            return hashlib.sha256(f"{config.SCHEDULE_SEED}:{salt}:{s['id']}".encode()).hexdigest()
+        queue = sorted(rest, key=shuffled)
+        out: list[dict[str, Any]] = []
+        for day in range(len(by_id)):
+            if day in slots:
+                out.append(slots[day])
+                continue
+            if not queue:  # fewer mined scenarios than the spacing needs: close the gaps
+                out.extend(s for d, s in sorted(slots.items()) if d > day)
+                break
+            near = [s for s in (out[-1] if out else None, slots.get(day + 1)) if s is not None]
+            free = [s for s in queue if not any(schedule_clash(s, n) for n in near)] or queue[:1]
+            late = [s for s in free if late_and_close(s)] if day < config.LATE_CLOSE_FIRST_DAYS else []
+            pick = (late or free)[0]
+            queue.remove(pick)
+            out.append(pick)
+        clashes = sum(schedule_clash(a, b) for a, b in zip(out, out[1:]))
+        if clashes < best_clashes:
+            best, best_clashes = out, clashes
+        if best_clashes == 0:
+            break
+    return [{"date": (start + timedelta(days=n)).isoformat(), "scenario_id": s["id"]} for n, s in enumerate(best)]
 
 
 def segment_id(seg: dict[str, Any]) -> str:

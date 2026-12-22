@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { CallReview, RunSnapshot } from "../../lib/contracts.ts";
 import { pctValue, t } from "../../lib/copy.ts";
-import { callWords, clockLeft, filmClock, pointsText, ptsText, sameCall } from "../../lib/results-logic.ts";
+import { betterCall, callWords, clockLeft, filmClock, pointsText, ptsText, sameCall } from "../../lib/results-logic.ts";
 import { CALL_INK, paintFilm } from "../../lib/share/scenes.ts";
 import type { Viewport } from "../../lib/stage/camera.ts";
 import { PAINT, type Ctx } from "../../lib/stage/paint.ts";
@@ -59,7 +59,7 @@ export function FilmRoom({ run, reviews }: { run: RunSnapshot; reviews: readonly
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   const at = Math.min(index, reviews.length - 1);
   const review = reviews[at];
-  const better = review === undefined || sameCall(review.call, review.best) ? null : review.best;
+  const better = review === undefined ? null : betterCall(review);
 
   const paint = useCallback(
     (ctx: Ctx, vp: Viewport) => {
@@ -138,7 +138,7 @@ export function FilmRoom({ run, reviews }: { run: RunSnapshot; reviews: readonly
                 <span className="font-medium">{callWords(r.call, words)}</span>
                 <GradeMark grade={r.grade} showWord={false} size={26} />
                 <span className="tnum text-right text-[15px] font-semibold">
-                  <span aria-hidden="true">{r.lossPts > 0 ? t("film.loss", { pts: ptsText(r.lossPts) }) : ptsText(0)}</span>
+                  <span aria-hidden="true">{ptsText(r.lossPts) === ptsText(0) ? ptsText(0) : t("film.loss", { pts: ptsText(r.lossPts) })}</span>
                   <span className="sr-only">{r.lossPts > 0 ? t("film.loss.aria", { pts: pointsText(r.lossPts) }) : t("film.loss.none")}</span>
                 </span>
               </button>
@@ -146,7 +146,7 @@ export function FilmRoom({ run, reviews }: { run: RunSnapshot; reviews: readonly
                 <p className="tnum m-0 border-l-[6px] border-kick bg-room-lit px-2 pb-3 text-[15px] text-ice-shade">
                   {t("film.odds", { pct: pctValue(r.p) })}{" "}
                   {better === null
-                    ? `${t("film.value.best", { value: ptsText(r.valuePts) })} ${t("film.nothingBetter")}`
+                    ? `${t("film.value.best", { value: ptsText(r.valuePts) })} ${t(sameCall(r.call, r.best) ? "film.nothingBetter" : "film.nothingMuchBetter")}`
                     : t("film.value", { value: ptsText(r.valuePts), best: ptsText(r.bestPts) })}
                 </p>
               ) : null}

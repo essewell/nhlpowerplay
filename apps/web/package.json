@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/data-sync.ts",
     "dev": "next dev",
-    "prebuild": "node scripts/check-no-synthetic.ts public",
+    "prebuild": "node scripts/data-sync.ts && node scripts/check-no-synthetic.ts public",
     "build": "next build",
     "postbuild": "node scripts/check-no-synthetic.ts public .next",
     "start": "next start",

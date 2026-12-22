@@ -5,7 +5,7 @@
  */
 import { depthOf, makeView, type Camera, type View, type Viewport } from "./camera.ts";
 import { drawGoalie, drawMan, drawShadow, type TinGoalie, type TinMan } from "./figure-art.ts";
-import { drawLamp, drawNetBack, drawNetFrame, drawPuck } from "./net-art.ts";
+import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
 import type { Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
 
@@ -27,6 +27,8 @@ export interface Scene {
   /** Pause light: 0 = play, 1 = table dimmed except the carrier's spotlight at (x, y). */
   hush: number;
   spot: { x: number; y: number };
+  /** 0..1: aiming. Men who are not in front of the net fade out so the shooter can see it. */
+  aim?: number;
 }
 
 /** Camera stations. `bench` is where the game is played; the others are visited. */
@@ -41,6 +43,9 @@ export const EMPTY_SCENE: Omit<Scene, "men" | "goalie" | "puck"> = {
   lamp: 0, house: 0, cheer: 0, cheerPhase: 0, bulge: { amount: 0, y: 0, z: 2 }, hush: 0, spot: { x: 60, y: 0 },
 };
 
+/** Anyone this close to the net is a screen worth seeing. */
+const SCREEN_FT = 13;
+
 const hop = (s: Scene) => (i: number): number => (s.cheer <= 0 ? 0 : s.cheer * Math.max(0, Math.sin(s.cheerPhase * 9 + i * 1.7)));
 
 /** The parts that only change with the camera (and the crowd's hop). Cache this layer while both are still. */
@@ -54,8 +59,12 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   if (scene.hush > 0.01) paintHush(ctx, view, scene);
   drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z);
   drawNetFrame(ctx, view);
-  for (const m of scene.men) drawShadow(ctx, view, m.x, m.y, m.z ?? 0);
-  const items: { d: number; f: () => void }[] = scene.men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => drawMan(ctx, view, m) }));
+  const aim = scene.aim ?? 0;
+  const shown = (m: SceneMan): number => (aim <= 0 ? 1 : 1 - aim * (Math.hypot(GOAL.x - m.x, m.y) < SCREEN_FT ? 0.35 : 1));
+  const men = scene.men.filter((m) => shown(m) > 0.02);
+  const faded = (m: SceneMan, f: () => void) => (): void => { ctx.save(); ctx.globalAlpha = shown(m); f(); ctx.restore(); };
+  for (const m of men) faded(m, () => drawShadow(ctx, view, m.x, m.y, m.z ?? 0))();
+  const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: faded(m, () => drawMan(ctx, view, m)) }));
   items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie) });
   const puck = scene.puck;
   if (puck !== null) items.push({ d: depthOf(view, puck.x, puck.y) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });

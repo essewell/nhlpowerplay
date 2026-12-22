@@ -45,7 +45,7 @@ function Pin({ day }: { day: WeekDay }) {
               textAnchor="middle"
               dominantBaseline="central"
               fill={face.ink}
-              style={{ fontSize: pct === 100 ? 13 : 16, fontWeight: 850, fontStretch: "112%" }}
+              style={{ fontSize: 16, fontWeight: 850, fontStretch: "112%" }}
             >
               {pct}
             </text>

@@ -5,7 +5,7 @@ import type { GradeReport, Mode, RunSnapshot } from "../../lib/contracts.ts";
 import { ordinal, t } from "../../lib/copy.ts";
 import { situationHeadline } from "../../lib/home-logic.ts";
 import {
-  luckSentence, percentileValue, playHref, pointsText, realBenchLine, resultWord, selectBanner, shareText, summarizeRun,
+  luckSentence, percentileValue, playHref, pointsText, realBenchLine, resultWord, selectBanner, shareText, standingText, summarizeRun,
 } from "../../lib/results-logic.ts";
 import type { CardData } from "../../lib/share/card.ts";
 import { endingScene, posterCamera } from "../../lib/share/scenes.ts";
@@ -46,9 +46,7 @@ function Coach({ report }: { report: GradeReport }) {
       </div>
       <PercentileScale value={pct} />
       <p className="tnum m-0 text-steel">
-        {report.benches > 0
-          ? t("results.percentile.sub", { pct, benches: report.benches.toLocaleString("en-CA") })
-          : t("results.percentile.subPlain", { pct })}{" "}
+        {standingText(pct, report.benches)}{" "}
         {t("results.percentile.loss", { yours: pointsText(report.yourLossPts), typical: pointsText(report.typicalLossPts) })}
       </p>
     </div>
@@ -68,7 +66,7 @@ export function ResultsBody({ mode, run }: { mode: Mode; run: RunSnapshot }) {
   const banner = selectBanner(summary);
   const headline = situationHeadline(run.scenario);
   const luck = luckSentence(banner.ending, report);
-  const bench = realBenchLine(run.scenario, summary.ppGoals > 0);
+  const bench = realBenchLine(run.scenario, banner.ending);
   const scene = useMemo(() => endingScene(run, selectBanner(summarizeRun(run)).ending), [run]);
   const paint = useCallback((ctx: Ctx, vp: Viewport) => void paintScene(ctx, posterCamera(vp), vp, scene), [scene]);
 
@@ -81,7 +79,7 @@ export function ResultsBody({ mode, run }: { mode: Mode; run: RunSnapshot }) {
   return (
     <main className="flex w-full flex-col">
       <SiteHeader />
-      <RinkCanvas paint={paint} label={banner.title} className="h-[230px] sm:h-[320px] lg:h-[400px]" />
+      <RinkCanvas paint={paint} label={banner.title} className="h-[230px] sm:h-[320px] lg:h-[440px]" />
       <section className="boards relative">
         <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-4 py-5 sm:px-6 lg:py-7">
           <h1 className={cx("type-wide m-0", banner.title.length > LONG_TITLE ? "text-[clamp(34px,9.4vw,72px)]" : "text-[clamp(52px,15vw,112px)]")}>

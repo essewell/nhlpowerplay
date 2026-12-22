@@ -35,7 +35,7 @@ export async function reviewedRun(seed: number, pick: (i: number, n: number) => 
       callIndex: i, grade, call: taken.call, best: grade === "best" ? taken.call : other.call,
       valuePts: 9 - LOSS[grade], bestPts: 9, lossPts: LOSS[grade], p: taken.p, clock: state.clock,
       still: {
-        phase: state.phase.kind, ppSpots: state.ppSpots, pkPos: state.pkPos, puck: state.puck,
+        phase: state.phase.kind, ppSpots: state.ppSpots, pkPos: state.pkPos, puck: state.puck, goalie: state.goalie,
         carrierId: state.carrier.kind === "pp" ? state.carrier.id : null,
       },
     });
@@ -44,7 +44,7 @@ export async function reviewedRun(seed: number, pick: (i: number, n: number) => 
   }
   const run: RunSnapshot = {
     mode: "daily", date: "2099-01-01", scenario: toScenarioView(loaded.scenario), input, state, phase: state.phase,
-    machineState: "ended", options: [], calls, flags: [], error: null, busy: false,
+    machineState: "ended", options: [], calls, flags: [], error: null, review: null, busy: false,
   };
   return { run, report: { status: "ready", reviews, percentile: 78, yourLossPts: 9.2, typicalLossPts: 11.8, benches: 400 } };
 }

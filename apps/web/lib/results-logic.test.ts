@@ -4,8 +4,8 @@ import { err, ok } from "@powerplay/engine/result.ts";
 import type { Call, EndDetail, EndReason, RunEvent, RunState } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, GradeReport, GradeWord, ScenarioView } from "./contracts.ts";
 import {
-  callWords, classifyStored, clockLeft, filmClock, GRADE_EMOJI, gradeCounts, luckSentence, parseMode, percentileValue, pointsText,
-  ptsText, realBenchLine, resultWord, sameCall, selectBanner, shareText, shareTitle, summarizeRun, type CallContext, type RunSummary,
+  betterCall, callWords, classifyStored, clockLeft, filmClock, GRADE_EMOJI, gradeCounts, luckSentence, parseMode, percentileValue, pointsText,
+  ptsText, realBenchLine, resultWord, sameCall, selectBanner, shareText, shareTitle, standingText, summarizeRun, type CallContext, type RunSummary,
 } from "./results-logic.ts";
 import type { StoredRun } from "./run/persistence.ts";
 
@@ -31,26 +31,26 @@ test("banner: one PP goal is scored, with the goal clock and period", () => {
   const b = banner(run({ endPp: 2, reason: "pp_expired", log: [goalEvent("pp", 2, 683)] }));
   assert.equal(b.ending, "scored");
   assert.equal(b.title, "Goal");
-  assert.equal(b.sub, "At 11:23 of the 2nd.");
+  assert.equal(b.sub, "At 11:23 of the second.");
 });
 
 test("banner: two goals say how many and when the last one was", () => {
   const b = banner(run({ endPp: 3, log: [goalEvent("pp", 1, 100), goalEvent("pk", 1, 150), goalEvent("pp", 1, 200)] }));
   assert.equal(b.ending, "scored");
   assert.equal(b.title, "2 goals");
-  assert.equal(b.sub, "The last one at 3:20 of the 1st.");
+  assert.equal(b.sub, "The last one at 3:20 of the first.");
 });
 
 test("banner edge: goals scored before the penalty expired still read as scored", () => {
   const b = banner(run({ endPp: 2, reason: "pp_expired", log: [goalEvent("pp", 3, 1) ] }));
   assert.equal(b.ending, "scored");
-  assert.equal(b.sub, "At 0:01 of the 3rd.");
+  assert.equal(b.sub, "At 0:01 of the third.");
 });
 
 test("banner edge: overtime winner ends the game and is a scored banner", () => {
   const b = banner(run({ endPp: 2, reason: "game_end", detail: "ot_goal", log: [goalEvent("pp", 4, 103)] }));
   assert.equal(b.ending, "scored");
-  assert.equal(b.sub, "At 1:43 of the OT.");
+  assert.equal(b.sub, "At 1:43 of overtime.");
 });
 
 test("banner edge: a goal with no log entry still says scored, without inventing a clock", () => {
@@ -122,27 +122,29 @@ const goal = (scorerId: number | null, assistIds: [number | null, number | null]
   view({ realOutcome: { result: "goal", scorerId, assistIds, endT } });
 
 test("realBenchLine: a goal names the scorer and the assists, then says how you compare", () => {
-  assert.equal(realBenchLine(goal(3, [2, 1], 683), false), "The real bench scored at 11:23: Gamma from Beta and Alpha. They got this one.");
-  assert.equal(realBenchLine(goal(3, [2, 1], 683), true), "The real bench scored at 11:23: Gamma from Beta and Alpha. Same as you.");
+  assert.equal(realBenchLine(goal(3, [2, 1], 683), "held"), "The real bench scored at 11:23: Gamma from Beta and Alpha. They got this one.");
+  assert.equal(realBenchLine(goal(3, [2, 1], 683), "scored"), "The real bench scored at 11:23: Gamma from Beta and Alpha. So did you.");
 });
 
 test("realBenchLine edge: one assist, no assist", () => {
-  assert.match(realBenchLine(goal(3, [2, null], 60), true) ?? "", /Gamma from Beta\./);
-  assert.match(realBenchLine(goal(3, [null, 1], 60), true) ?? "", /Gamma from Alpha\./);
-  assert.match(realBenchLine(goal(3, [null, null], 60), true) ?? "", /Gamma, unassisted\./);
+  assert.match(realBenchLine(goal(3, [2, null], 60), "scored") ?? "", /Gamma from Beta\./);
+  assert.match(realBenchLine(goal(3, [null, 1], 60), "scored") ?? "", /Gamma from Alpha\./);
+  assert.match(realBenchLine(goal(3, [null, null], 60), "scored") ?? "", /Gamma, unassisted\./);
 });
 
 test("realBenchLine edge: an unknown assister drops the assists; an unknown scorer drops every name", () => {
-  assert.match(realBenchLine(goal(3, [2, 999], 600), false) ?? "", /^The real bench scored at 10:00: Gamma\. /);
-  assert.match(realBenchLine(goal(null, [2, 1], 5), false) ?? "", /^The real bench scored at 0:05\. /);
-  assert.match(realBenchLine(goal(999, [null, null], 5), false) ?? "", /^The real bench scored at 0:05\. /);
+  assert.match(realBenchLine(goal(3, [2, 999], 600), "held") ?? "", /^The real bench scored at 10:00: Gamma\. /);
+  assert.match(realBenchLine(goal(null, [2, 1], 5), "held") ?? "", /^The real bench scored at 0:05\. /);
+  assert.match(realBenchLine(goal(999, [null, null], 5), "held") ?? "", /^The real bench scored at 0:05\. /);
 });
 
 test("realBenchLine: no goal, a shorthanded goal against, and no data", () => {
-  assert.equal(realBenchLine(view({ realOutcome: real("no_goal") }), false), "The real bench didn't score. Neither did you.");
-  assert.equal(realBenchLine(view({ realOutcome: real("no_goal") }), true), "The real bench didn't score. You got more out of it.");
-  assert.equal(realBenchLine(view({ realOutcome: real("sh_goal_against") }), false), "The real bench gave up a shorthanded goal.");
-  assert.equal(realBenchLine(view(), true), null);
+  assert.equal(realBenchLine(view({ realOutcome: real("no_goal") }), "held"), "The real bench didn't score. Neither did you.");
+  assert.equal(realBenchLine(view({ realOutcome: real("no_goal") }), "scored"), "The real bench didn't score. You got more out of it.");
+  assert.equal(realBenchLine(view({ realOutcome: real("sh_goal_against") }), "held"), "The real bench gave up a shorthanded goal. You got more out of it.");
+  assert.equal(realBenchLine(view({ realOutcome: real("sh_goal_against") }), "shorthanded"), "The real bench gave up a shorthanded goal. So did you.");
+  assert.equal(realBenchLine(view({ realOutcome: real("no_goal") }), "shorthanded"), "The real bench didn't score. They got this one.");
+  assert.equal(realBenchLine(view(), "scored"), null);
 });
 
 test("parseMode: daily and endless only", () => {
@@ -152,7 +154,7 @@ test("parseMode: daily and endless only", () => {
 });
 
 const stored = (patch: Partial<StoredRun>): StoredRun =>
-  ({ v: 1, mode: "daily", date: "2099-01-01", scenarioId: "s", seed: 1, calls: [], ended: false, ...patch });
+  ({ v: 2, mode: "daily", date: "2099-01-01", scenarioId: "s", seed: 1, formation: "one_three_one", calls: [], ended: false, ...patch });
 
 test("classifyStored: ended, in progress, nothing, unreadable", () => {
   assert.deepEqual(classifyStored(ok(stored({ ended: true }))), { access: "ended", date: "2099-01-01" });
@@ -163,7 +165,7 @@ test("classifyStored: ended, in progress, nothing, unreadable", () => {
 });
 
 test("percentileValue: rounds, clamps, rejects non-numbers", () => {
-  assert.deepEqual([72.4, 99.6, -3, 250].map(percentileValue), [72, 100, 0, 100]);
+  assert.deepEqual([72.4, 99.6, 0, 0.4, -3, 250].map(percentileValue), [72, 99, 1, 1, 1, 99]);
   assert.equal(percentileValue(null), null);
   assert.equal(percentileValue(Number.NaN), null);
 });
@@ -179,12 +181,26 @@ const report = (patch: Partial<GradeReport> = {}): GradeReport => ({
   status: "ready", reviews: [review("best"), review("costly", 1)], percentile: 50, yourLossPts: 6, typicalLossPts: 6, benches: 400, ...patch,
 });
 
+test("standingText: a share of the benches, and words at the ends of the scale", () => {
+  assert.equal(standingText(78, 2000), "Better than 78% of 2,000 simulated benches given the same pauses.");
+  assert.equal(standingText(99, 2000), "Better than nearly all of 2,000 simulated benches given the same pauses.");
+  assert.equal(standingText(1, 2000), "Nearly all of 2,000 simulated benches did better with the same pauses.");
+  assert.equal(standingText(78, 0), "Better than 78% of simulated benches given the same pauses.");
+});
+
+test("betterCall: the best call, but never next to a call that graded best", () => {
+  const mine: Call = { type: "pass", to: 1 }, best: Call = { type: "pass", to: 2 };
+  assert.equal(betterCall({ call: mine, best, grade: "close" }), best);
+  assert.equal(betterCall({ call: mine, best, grade: "best" }), null, "half a point is not a better call");
+  assert.equal(betterCall({ call: mine, best: { ...mine }, grade: "best" }), null);
+});
+
 test("luckSentence: keeps the calls apart from the bounce", () => {
-  assert.equal(luckSentence("held", report({ percentile: 88 })), "Sharp calls, no luck.");
-  assert.equal(luckSentence("scored", report({ percentile: 88 })), "Sharp calls, and they paid off.");
-  assert.equal(luckSentence("scored", report({ percentile: 12, yourLossPts: 9.2 })), "It went in, but you left 9 points on the table.");
-  assert.equal(luckSentence("held", report({ percentile: 12, yourLossPts: 9.2 })), "You left 9 points on the table, and the kill held.");
-  assert.equal(luckSentence("shorthanded", report({ percentile: 12, yourLossPts: 1 })), "You left 1 point on the table, and they made you pay.");
+  assert.equal(luckSentence("held", report({ yourLossPts: 2 })), "Sharp calls, no luck.");
+  assert.equal(luckSentence("scored", report({ yourLossPts: 2 })), "Sharp calls, and they paid off.");
+  assert.equal(luckSentence("scored", report({ yourLossPts: 9.2 })), "It went in, but you left 9 points on the table.");
+  assert.equal(luckSentence("held", report({ yourLossPts: 9.2 })), "You left 9 points on the table, and the kill held.");
+  assert.equal(luckSentence("shorthanded", report({ yourLossPts: 1, typicalLossPts: 0.5 })), "You left 1 point on the table, and they made you pay.");
   assert.equal(luckSentence("held", report()), "Ordinary calls, ordinary ending.");
 });
 
@@ -195,15 +211,16 @@ test("luckSentence edge: every call the best one is said outright, except when t
   assert.equal(luckSentence("shorthanded", perfect), "Sharp calls, cruel bounce.");
 });
 
-test("luckSentence edge: no percentile falls back to your loss against a typical bench", () => {
-  assert.equal(luckSentence("held", report({ percentile: null, yourLossPts: 2 })), "Sharp calls, no luck.");
-  assert.equal(luckSentence("held", report({ percentile: null, yourLossPts: 9 })), "You left 9 points on the table, and the kill held.");
+test("luckSentence edge: the percentile has the result in it, so it never changes the verdict on the calls", () => {
+  for (const percentile of [null, 1, 50, 99]) {
+    assert.equal(luckSentence("held", report({ percentile, yourLossPts: 9 })), "You left 9 points on the table, and the kill held.");
+  }
 });
 
-test("luckSentence edge: a low percentile that cost nothing is not called loose; the cut-offs are inclusive of sharp", () => {
-  assert.equal(luckSentence("held", report({ percentile: 10, yourLossPts: 0.3 })), "Ordinary calls, ordinary ending.");
-  assert.equal(luckSentence("held", report({ percentile: 65 })), "Sharp calls, no luck.");
-  assert.equal(luckSentence("held", report({ percentile: 35 })), "Ordinary calls, ordinary ending.");
+test("luckSentence edge: losing next to nothing is not called loose; the sharp cut-off is inclusive", () => {
+  assert.equal(luckSentence("held", report({ yourLossPts: 0.3, typicalLossPts: 0.1 })), "Ordinary calls, ordinary ending.");
+  assert.equal(luckSentence("held", report({ yourLossPts: 4.5 })), "Sharp calls, no luck.");
+  assert.equal(luckSentence("held", report({ yourLossPts: 7.5 })), "Ordinary calls, ordinary ending.");
 });
 
 test("luckSentence edge: nothing graded says nothing", () => {

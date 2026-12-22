@@ -12,7 +12,7 @@ export type Station =
   | { at: "pause"; on: Vec2 }
   | { at: "rush" }
   | { at: "draw"; on: Vec2 }
-  /** Low, from behind the shooter, the goal mouth filling the frame. */
+  /** Low, down the shooter's line, the goal mouth filling the frame. */
   | { at: "shooter"; on: Vec2 }
   /** From behind the glass above the net, looking out: the replay. */
   | { at: "goal"; on: Vec2 };
@@ -25,11 +25,11 @@ function fit(cam: Camera, vp: Viewport, x: number, halfW: number): Camera {
   return { ...cam, fov: Math.max(cam.fov, (2 * Math.atan(vp.h / 2 / focal) * 180) / Math.PI) };
 }
 
-const SHOOTER_BACK_FT = 13;
-const SHOOTER_MIN_DIST_FT = 26;
+/** Every shot is aimed from the same distance on the shooter's own angle, so the five targets never change size. */
+const SHOOTER_DIST_FT = 31;
 /** Past this angle off the middle the goal mouth is a sliver, so the camera cheats back toward the front. */
 const SHOOTER_MAX_ANGLE = 0.72;
-const MOUTH_SHARE = 0.6;
+const MOUTH_SHARE = 0.56;
 
 export function cameraFor(s: Station, vp: Viewport): Camera {
   const wide = vp.w / Math.max(1, vp.h) >= WIDE;
@@ -44,7 +44,7 @@ export function cameraFor(s: Station, vp: Viewport): Camera {
     case "draw": {
       if (s.on.x > 25) {
         const b = cameraFor({ at: "bench" }, vp);
-        return { pos: { x: b.pos.x + 10, y: s.on.y * 0.35, z: b.pos.z - 14 }, look: { x: 64, y: s.on.y * 0.35, z: 2 }, fov: b.fov * 0.88 };
+        return { pos: { x: b.pos.x + 8, y: s.on.y * 0.3, z: b.pos.z - 12 }, look: { x: 62, y: s.on.y * 0.3, z: 2 }, fov: b.fov * 0.95 };
       }
       return cameraFor({ at: "rush" }, vp);
     }
@@ -54,12 +54,12 @@ export function cameraFor(s: Station, vp: Viewport): Camera {
     case "shooter": {
       const dx = GOAL.x - s.on.x, dy = -s.on.y;
       const angle = Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(dy, Math.max(4, dx))));
-      const dist = Math.max(SHOOTER_MIN_DIST_FT, Math.hypot(dx, dy) + SHOOTER_BACK_FT);
-      const pos = { x: GOAL.x - Math.cos(angle) * dist, y: -Math.sin(angle) * dist, z: 7.5 };
+      const dist = SHOOTER_DIST_FT;
+      const pos = { x: GOAL.x - Math.cos(angle) * dist, y: -Math.sin(angle) * dist, z: 8.5 };
       const mouth = (vp.w * MOUTH_SHARE) / (2 * GOAL.halfW * Math.cos(angle * 0.8));
-      const tall = (vp.h * 0.5) / GOAL.h;
+      const tall = (vp.h * 0.43) / GOAL.h;
       const fov = (2 * Math.atan(vp.h / 2 / (Math.min(mouth, tall) * dist)) * 180) / Math.PI;
-      return { pos, look: { x: GOAL.x, y: 0, z: GOAL.h * 0.56 }, fov };
+      return { pos, look: { x: GOAL.x, y: 0, z: GOAL.h * 0.78 }, fov };
     }
     case "goal":
       return fit({ pos: { x: 74, y: s.on.y > 0 ? 17 : -17, z: 9 }, look: { x: 87, y: 0, z: 2.6 }, fov: 38 }, vp, 87, 9);

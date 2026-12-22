@@ -7,14 +7,15 @@ import type { SpotName } from "@powerplay/engine/constants.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
 import type { Result } from "@powerplay/engine/result.ts";
 import type { Call, Clock, EndDetail, EndReason, RunEvent } from "@powerplay/engine/sim-types.ts";
-import type { GradeReport, GradeWord, Mode, RunSnapshot, ScenarioView } from "./contracts.ts";
-import { ordinal, periodOrdinal, t } from "./copy.ts";
+import type { CallReview, GradeReport, GradeWord, Mode, RunSnapshot, ScenarioView } from "./contracts.ts";
+import { ordinal, t } from "./copy.ts";
 import { formatMmSs, periodWords, secondsLeft } from "./home-logic.ts";
 import type { StoredRun } from "./run/persistence.ts";
 import type { Ending } from "./share/scenes.ts";
 
 export const MODES: readonly Mode[] = ["daily", "endless"];
-const PERCENT_MAX = 100;
+/** Nobody is in the 0th or the 100th percentile: that would claim to beat none or all, your own place included. */
+const PERCENTILE_MIN = 1, PERCENTILE_MAX = 99;
 
 /** ?mode= value -> Mode, null when missing or unknown. O(1). */
 export function parseMode(raw: string | null | undefined): Mode | null {
@@ -70,7 +71,7 @@ export interface BannerView { ending: Ending; title: string; sub: string }
 function goalSub(s: RunSummary): string {
   const clock = s.lastPpGoal === null ? null : formatMmSs(s.lastPpGoal.elapsedS);
   if (s.lastPpGoal === null || clock === null) return "";
-  const vars = { clock, periodOrdinal: periodOrdinal(s.lastPpGoal.period) };
+  const vars = { clock, period: periodWords(s.lastPpGoal.period) };
   return t(s.ppGoals > 1 ? "results.banner.goal.sub.multi" : "results.banner.goal.sub", vars);
 }
 
@@ -100,17 +101,21 @@ const lastNameOf = (v: Pick<ScenarioView, "players">, id: number | null): string
   return last === undefined || last.length === 0 ? null : last;
 };
 
+const NO_GOAL_MATCH = { scored: "results.match.better", held: "results.match.bothMissed", shorthanded: "results.match.worse" } as const satisfies Record<Ending, string>;
+
 /**
  * What the real bench did, and how that compares: "The real bench scored at 11:23: Gamma from Beta and Alpha. They
- * got this one." Names appear only when the id is on the rosters. A shorthanded goal against them is not a goal for
- * them. null when the scenario has no real outcome. O(1).
+ * got this one." Names appear only when the id is on the rosters. Scoring beats holding on, which beats giving one up.
+ * null when the scenario has no real outcome. O(1).
  */
-export function realBenchLine(v: Pick<ScenarioView, "players" | "realOutcome">, youScored: boolean): string | null {
+export function realBenchLine(v: Pick<ScenarioView, "players" | "realOutcome">, you: Ending): string | null {
   const real = v.realOutcome;
   if (real === undefined) return null;
-  if (real.result === "sh_goal_against") return `${t("results.realBench.shortie")}${youScored ? ` ${t("results.match.better")}` : ""}`;
+  if (real.result === "sh_goal_against") {
+    return `${t("results.realBench.shortie")} ${t(you === "shorthanded" ? "results.match.same" : "results.match.better")}`;
+  }
   if (real.result === "no_goal") {
-    return `${t("results.realBench.noGoal")} ${t(youScored ? "results.match.better" : "results.match.bothMissed")}`;
+    return `${t("results.realBench.noGoal")} ${t(NO_GOAL_MATCH[you])}`;
   }
   const clock = formatMmSs(real.endT) ?? t("common.dash");
   const scorer = lastNameOf(v, real.scorerId);
@@ -123,15 +128,22 @@ export function realBenchLine(v: Pick<ScenarioView, "players" | "realOutcome">, 
         : t("results.realBench.goal", {
           clock, scorer, assists: known.length === 1 ? (known[0] ?? "") : t("results.realBench.assists", { a: known[0] ?? "", b: known[1] ?? "" }),
         });
-  return `${line} ${t(youScored ? "results.match.same" : "results.match.worse")}`;
+  return `${line} ${t(you === "scored" ? "results.match.same" : "results.match.worse")}`;
 }
 
 // ------------------------------------------------------------------------------------ how you coached
 
-/** Coach percentile for display: rounded, clamped to 0..100; null when it is not a usable number. O(1). */
+/** Coach percentile for display: rounded, 1 to 99; null when it is not a usable number. O(1). */
 export function percentileValue(p: number | null): number | null {
   if (p === null || !Number.isFinite(p)) return null;
-  return Math.round(Math.min(PERCENT_MAX, Math.max(0, p)));
+  return Math.min(PERCENTILE_MAX, Math.max(PERCENTILE_MIN, Math.round(p)));
+}
+
+/** Where you stand among the simulated benches, in a sentence. The ends of the scale are said in words. O(1). */
+export function standingText(pct: number, benches: number): string {
+  if (benches <= 0) return t("results.percentile.subPlain", { pct });
+  const vars = { pct, benches: benches.toLocaleString("en-CA") };
+  return t(pct >= PERCENTILE_MAX ? "results.percentile.top" : pct <= PERCENTILE_MIN ? "results.percentile.bottom" : "results.percentile.sub", vars);
 }
 
 /** "9 points", "1 point", "less than a point". O(1). */
@@ -141,20 +153,18 @@ export function pointsText(pts: number): string {
   return n === 1 ? t("results.points.one") : t("results.points", { n });
 }
 
-/** Where a night of calls stops being sharp, and where it starts being loose. ASSUMPTION — tune with real reports. */
-const SHARP_PERCENTILE = 65;
-const LOOSE_PERCENTILE = 35;
-/** Without a percentile: your loss against a typical bench's, as a ratio. ASSUMPTION — tune. */
+/**
+ * Your loss against a typical bench's, as a ratio: below is a sharp night, above a loose one. ASSUMPTION — tune.
+ * Not the percentile: the final score is in that, and this sentence is about the calls alone.
+ */
 const SHARP_RATIO = 0.75;
 const LOOSE_RATIO = 1.25;
 
 type Night = "perfect" | "sharp" | "fair" | "loose";
-function nightOf(r: Pick<GradeReport, "reviews" | "percentile" | "yourLossPts" | "typicalLossPts">): Night {
+function nightOf(r: Pick<GradeReport, "reviews" | "yourLossPts" | "typicalLossPts">): Night {
   if (r.reviews.every((x) => x.grade === "best")) return "perfect";
-  const pct = percentileValue(r.percentile);
-  const sharp = pct !== null ? pct >= SHARP_PERCENTILE : r.yourLossPts <= r.typicalLossPts * SHARP_RATIO;
-  if (sharp) return "sharp";
-  const loose = pct !== null ? pct < LOOSE_PERCENTILE : r.yourLossPts > r.typicalLossPts * LOOSE_RATIO;
+  if (r.yourLossPts <= r.typicalLossPts * SHARP_RATIO) return "sharp";
+  const loose = r.yourLossPts > r.typicalLossPts * LOOSE_RATIO;
   // "Less than a point on the table" is not a complaint worth making.
   return loose && Math.round(r.yourLossPts) >= 1 ? "loose" : "fair";
 }
@@ -240,6 +250,10 @@ export function sameCall(a: Call, b: Call): boolean {
   const flat = (c: Call): string => JSON.stringify(Object.entries(c).filter(([, v]) => v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
   return flat(a) === flat(b);
 }
+
+/** The call to show next to yours, or null when yours graded best: a hair of difference is not a better call. O(1). */
+export const betterCall = (r: Pick<CallReview, "call" | "best" | "grade">): Call | null =>
+  r.grade === "best" || sameCall(r.call, r.best) ? null : r.best;
 
 // ------------------------------------------------------------------------------------ sharing
 

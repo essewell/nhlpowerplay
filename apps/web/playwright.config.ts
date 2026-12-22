@@ -1,17 +1,20 @@
 import { defineConfig } from "@playwright/test";
+import { E2E_DATA_BASE } from "./e2e/prepare-data.ts";
 
 const PORT = 3300;
 const CI = Boolean(process.env.CI);
 /**
  * Escape hatch for a machine that already runs `next dev` in apps/web (Next allows one dev server per
  * project dir, so a second one on port 3300 cannot start): E2E_BASE_URL=http://localhost:3000 runs the
- * tests against it instead. Data is still synced into public/data and deleted afterwards. Unset in CI.
+ * tests against it instead. Start that server with NEXT_PUBLIC_DATA_BASE=/data-e2e so it reads the
+ * synthetic data, which is still synced and deleted afterwards. Unset in CI.
  */
 const EXTERNAL = process.env.E2E_BASE_URL;
 
 /**
  * Mobile-first e2e (docs/KICKOFF.md Step 4 gate). One chromium project at 390x844 / DPR 3, touch.
- * `next dev` on a dedicated port serves SYNTHETIC fixtures synced into public/data; teardown deletes them.
+ * `next dev` on a dedicated port serves SYNTHETIC fixtures synced into public/data-e2e; teardown deletes them.
+ * The real public/data is never touched.
  * Each test gets a fresh browser context, so localStorage starts empty.
  */
 export default defineConfig({
@@ -47,6 +50,7 @@ export default defineConfig({
     : {
         command: `node e2e/prepare-data.ts && pnpm exec next dev -p ${PORT}`,
         url: `http://localhost:${PORT}`,
+        env: { NEXT_PUBLIC_DATA_BASE: E2E_DATA_BASE },
         reuseExistingServer: false,
         timeout: 180_000,
         stdout: "pipe",

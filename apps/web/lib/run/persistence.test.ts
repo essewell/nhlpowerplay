@@ -9,7 +9,7 @@ import { createMemoryStore, createStore } from "./store.ts";
 import { fixtureSource, SCENARIO_A, SCENARIO_B } from "../testing/fixtures.ts";
 
 const run = (patch: Partial<StoredRun> = {}): StoredRun => ({
-  v: 1, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345,
+  v: 2, mode: "daily", date: "2099-01-01", scenarioId: SCENARIO_A, seed: 12345, formation: "one_three_one",
   calls: [{ type: "pass", to: 9900002 }], ended: false, ...patch,
 });
 
@@ -19,7 +19,7 @@ test("persistence: write then read round-trips a run; clear removes it", () => {
   assert.equal(writeRun(store, run()), false, "memory store reports not persistent but keeps the value");
   const back = readRun(store, "daily");
   assert.ok(back.ok);
-  assert.deepEqual(back.value, { ...run(), formation: "umbrella" }, "a run without a formation reads as umbrella");
+  assert.deepEqual(back.value, run());
   clearRun(store, "daily");
   assert.deepEqual(readRun(store, "daily"), { ok: true, value: null });
 });
@@ -89,7 +89,10 @@ test("persistence edge: corrupt values are explicit errors, not defaults", () =>
   if (!bad.ok) assert.match(bad.error, /invalid JSON/);
   const cases: [string, unknown][] = [
     ["not an object", 5],
-    ["version", { ...run(), v: 2 }],
+    ["older version", { ...run(), v: 1 }],
+    ["newer version", { ...run(), v: 3 }],
+    ["no version", { ...run(), v: undefined }],
+    ["no formation", { ...run(), formation: undefined }],
     ["wrong mode", { ...run(), mode: "endless" }],
     ["bad date", { ...run(), date: "2099-13-40" }],
     ["daily without date", { ...run(), date: null }],
@@ -101,6 +104,23 @@ test("persistence edge: corrupt values are explicit errors, not defaults", () =>
     ["missing ended", { ...run(), ended: undefined }],
   ];
   for (const [name, value] of cases) assert.equal(parseStoredRun(value, "daily").ok, false, name);
+});
+
+test("persistence edge: a version 1 save (old engine) is refused with the reason, warned about, and the Daily starts fresh", async (t) => {
+  const store = createMemoryStore();
+  const v1 = { ...run({ ended: true }), v: 1 };
+  store.set(STORAGE_KEYS.run("daily"), JSON.stringify(v1));
+  const read = readRun(store, "daily");
+  assert.ok(!read.ok);
+  assert.match(read.error, /older version/);
+  const warn = t.mock.method(console, "warn", () => undefined);
+  const p = await planRun("daily", null, planDeps("2099-01-01", store));
+  assert.ok(p.ok);
+  assert.deepEqual([p.value.resumed, p.value.ended, p.value.calls.length], [false, false, 0]);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /older version/);
+  const saved = readRun(store, "daily");
+  assert.ok(saved.ok);
+  assert.equal(saved.value?.v, 2);
 });
 
 test("persistence: endless queue state round-trips and rejects corrupt counts", () => {
@@ -188,16 +208,19 @@ test("plan edge: missing scenario file is an error, nothing is saved", async () 
 test("plan: Endless walks the seeded queue without repeats and persists its position", async () => {
   const store = createMemoryStore();
   const seen: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  const daily = await planRun("daily", null, planDeps("2099-01-01", createMemoryStore()));
+  assert.ok(daily.ok);
+  for (let i = 0; i < 2; i++) { // three in the pool, one of them is today's Daily
     const p = await planRun("endless", null, planDeps("2099-01-01", store));
     assert.ok(p.ok);
     seen.push(p.value.scenarioId);
     clearRun(store, "endless"); // as playAgain does
   }
-  assert.equal(new Set(seen).size, 3, "no repeats until the pool is exhausted");
+  assert.equal(new Set(seen).size, 2, "no repeats until the pool is exhausted");
+  assert.ok(!seen.includes(daily.value.scenarioId), "today's Daily is not handed out");
   const q = readQueue(store);
   assert.ok(q.ok);
-  assert.equal(q.value?.served, 3);
+  assert.ok(q.value !== null && q.value.served >= 2 && q.value.served <= 3, "a skipped Daily still counts as served");
   assert.equal(q.value?.seed, 1111);
 });
 

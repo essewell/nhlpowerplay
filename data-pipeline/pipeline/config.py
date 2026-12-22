@@ -236,6 +236,11 @@ STAGE_WEIGHT = {"R": 1.0, "P": 2.5, "CONF_FINAL": 3.0, "SCF": 4.0}  # ASSUMPTION
 OVERTIME_BONUS = 2.0                    # ASSUMPTION
 CLOSE_GAME_MAX_DIFF = 1
 DAILY_POOL_SIZE = 400
+# Daily order (scenarios.daily_schedule). All ASSUMPTION: editorial pacing, tune.
+CURATED_SPACING_DAYS = 9.5              # curated moments land on days 1, 11, 20, 30, 39, 49, ...
+LATE_CLOSE_FIRST_DAYS = 30              # late-and-close scenarios are taken first this long
+SCHEDULE_SEED = 20261222                # launch date; change it to reshuffle
+SCHEDULE_ATTEMPTS = 200                 # shuffles tried before a team/season clash is accepted
 LATE_PERIOD = 3
 CLOSENESS_WEIGHT = {0: 1.0, 1: 1.0, 2: 0.4}  # |score diff| -> weight; else CLOSENESS_FLOOR
 CLOSENESS_FLOOR = 0.1

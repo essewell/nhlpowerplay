@@ -1,6 +1,6 @@
 /**
  * Step 3 gate (docs/KICKOFF.md): "all exported files validate; a scenario loads in a unit test",
- * run over the committed synced data in apps/web/public/data (written by `pnpm data:sync`).
+ * run over the synced data in apps/web/public/data (written by `pnpm data:sync`; gitignored).
  *
  * If that directory is missing, one SKIPPED test says so. Set POWERPLAY_DATA_DIR to point the
  * gate at another synced directory (e.g. a scratch sync) without touching public/data.

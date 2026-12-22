@@ -19,8 +19,8 @@ Where the data comes from: the NHL's public JSON endpoints (`api-web.nhle.com` a
 | --- | --- | --- | --- |
 | 1 | `python -m unittest discover -s pipeline/tests -t .` | 20 tests OK | Stop; record the error |
 | 2 | `python -m pipeline.build probe --game-id 2023020204 --date 2023-11-10` | `probe OK` | Network error: see Fallback. Missing key path: record exact output for Claude Code |
-| 3 | `python -m pipeline.build all --seasons all --types 3 --start 2026-11-01` | Playoffs 2015-26 built and exported; `data/run_status.json` written | Rerun the same command; the cache makes it resume |
-| 4 | `python -m pipeline.build all --seasons all --types 2,3 --start 2026-11-01` | Full regular season + playoffs | Same; run season by season if the session times out (`--seasons 20152016`, then the next, then once more with `all`) |
+| 3 | `python -m pipeline.build all --seasons all --types 3 --start 2026-12-22` | Playoffs 2015-26 built and exported; `data/run_status.json` written | Rerun the same command; the cache makes it resume |
+| 4 | `python -m pipeline.build all --seasons all --types 2,3 --start 2026-12-22` | Full regular season + playoffs | Same; run season by season if the session times out (`--seasons 20152016`, then the next, then once more with `all`) |
 
 Time (arithmetic estimate at the 0.5 s polite interval, not measured): playoffs only about
 15-20 minutes; full build about 4-5 hours. Disk: unknown until stage 3 finishes; record the size of
@@ -50,5 +50,6 @@ Notes for Claude Code: ...
 Expand `data/curated_moments.json` toward 30 playoff power-play moments from 2015-26, following
 its rules: every fact from a source actually opened, unknown fields null, include some
 failed power plays (`"real_outcome": "no_goal"`). Show the proposed list to Emmett before writing.
-Then run `python -m pipeline.build curate`, `schedule --start 2026-11-01` and `export`. A moment that
+The order of the list is their order in the Daily (the first is day 1).
+Then run `python -m pipeline.build curate`, `schedule --start 2026-12-22` and `export`. A moment that
 fails curate gets fixed in the data or removed. The check is never weakened.

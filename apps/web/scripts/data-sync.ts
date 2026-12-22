@@ -14,8 +14,8 @@
  * - Cross-file checks (checkExport) then run on the validated set, still before anything is
  *   written: every schedule.json scenario_id and endless_index.json id has scenarios/<id>.json;
  *   every scenario file is listed in endless_index.json (an orphan is an error); every scenario
- *   loads through the engine's loadScenario (export ratings + base rates, LOAD_OPTS). The first
- *   error refuses the sync, with a "+N more" count.
+ *   loads through the engine's loadScenario (export ratings + base rates) and offers calls at its
+ *   first decision, in all four formations. The first error refuses the sync, with a "+N more" count.
  * - The copy is atomic: files go to a temp sibling dir, then old -> backup, temp -> target, backup
  *   removed. If the swap fails the old data is restored. The validated bytes are the bytes written.
  * - manifest.json is deterministic (sorted paths, sha256, no timestamps): identical input gives an
@@ -27,18 +27,21 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { indexAllRatings, loadScenario, type LoadOpts } from "../../../packages/engine/src/loader.ts";
+import { PP_FORMATIONS } from "../../../packages/engine/src/constants.ts";
+import { indexAllRatings, loadScenario, type Loaded, type RatingIndexes } from "../../../packages/engine/src/loader.ts";
 import { err, ok, type Result } from "../../../packages/engine/src/result.ts";
 import {
   EXPORT_FILES, validateExportFile, type BaseRatesFile, type EndlessIndexFile, type FaceoffRatingRow,
   type GoalieRatingRow, type PlaymakerRatingRow, type Scenario, type ScheduleFile, type ShooterRatingRow,
 } from "../../../packages/engine/src/schema.ts";
+import { initRun, legalCalls } from "../../../packages/engine/src/sim.ts";
+import type { PpFormationName } from "../../../packages/engine/src/sim-types.ts";
 
 export const SCENARIOS_DIR = "scenarios";
 export const MANIFEST_NAME = "manifest.json";
 export const GENERATED_FROM = "data-pipeline/data/export";
-/** Engine options every scenario must load under (the defaults a new run starts with). */
-export const LOAD_OPTS: LoadOpts = { formation: "umbrella", askEveryTouch: false };
+/** Formations a player can start in; every scenario must be playable from each. */
+const FORMATIONS = Object.keys(PP_FORMATIONS) as PpFormationName[];
 
 export type ManifestFile = { path: string; bytes: number; sha256: string };
 export type Manifest = {
@@ -175,6 +178,21 @@ function validateAll(exportDir: string, rels: readonly string[], validate: SyncO
   return { files, errors };
 }
 
+/** Load the scenario and offer its first decision from every formation; the first failure is the error. O(4 x load). */
+function openEveryFormation(sc: Scenario, ratings: RatingIndexes, baseRates: BaseRatesFile): Result<Loaded> {
+  let loaded: Result<Loaded> = err("no formations defined");
+  for (const formation of FORMATIONS) {
+    loaded = loadScenario(sc, ratings, baseRates, { formation, askEveryTouch: false });
+    if (!loaded.ok) return err(`${formation}: ${loaded.error}`);
+    const run = initRun(loaded.value.input);
+    if (!run.ok) return err(`${formation}: ${run.error}`);
+    const calls = legalCalls(run.value, loaded.value.input);
+    if (!calls.ok) return err(`${formation}: ${calls.error}`);
+    if (calls.value.length === 0) return err(`${formation}: no legal calls at the first decision`);
+  }
+  return loaded; // rating flags and fallbacks do not depend on the formation
+}
+
 /** O(1). */
 function bump(rec: Record<string, number>, key: string): void {
   rec[key] = (rec[key] ?? 0) + 1;
@@ -248,7 +266,7 @@ export function checkExport(files: ReadonlyMap<string, unknown>): CrossCheckResu
   for (const id of ids) {
     const sc = scenarios.get(id);
     if (sc === undefined) continue;
-    const r = loadScenario(sc, idx.value, baseRates, LOAD_OPTS);
+    const r = openEveryFormation(sc, idx.value, baseRates);
     if (!r.ok) {
       errors.push(`${EXPORT_FILES.scenarioFile(id)}: engine rejected the scenario: ${r.error}`);
       continue;

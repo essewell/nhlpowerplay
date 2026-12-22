@@ -17,6 +17,7 @@ const STILL: PauseStill = {
   ],
   pkPos: [{ x: 62, y: 27 }, { x: 53, y: 2 }, { x: 76, y: 16 }, { x: 76, y: -4 }],
   puck: { x: 58, y: 36 },
+  goalie: { y: 1.6, late: 0 },
   carrierId: 1,
 };
 type Roster = Parameters<typeof paintFilm>[3];

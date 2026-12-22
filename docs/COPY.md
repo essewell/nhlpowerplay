@@ -103,8 +103,8 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | results.banner.goals | {n} goals |
 | results.banner.noGoal | Kill holds |
 | results.banner.shortie | Shorthanded goal against |
-| results.banner.goal.sub | At {clock} of the {periodOrdinal}. |
-| results.banner.goal.sub.multi | The last one at {clock} of the {periodOrdinal}. |
+| results.banner.goal.sub | At {clock} of {period}. |
+| results.banner.goal.sub.multi | The last one at {clock} of {period}. |
 | results.end.expired | The penalty ran out. |
 | results.end.cleared | They cleared it, and there was no time to get back in. |
 | results.end.game | The game ended before the power play did. |
@@ -119,7 +119,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | results.realBench.assists | {a} and {b} |
 | results.realBench.noGoal | The real bench didn't score. |
 | results.realBench.shortie | The real bench gave up a shorthanded goal. |
-| results.match.same | Same as you. |
+| results.match.same | So did you. |
 | results.match.better | You got more out of it. |
 | results.match.worse | They got this one. |
 | results.match.bothMissed | Neither did you. |
@@ -138,9 +138,11 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | results.points.one | 1 point |
 | results.points.few | less than a point |
 | results.percentile.title | Coach percentile |
-| results.percentile.sub | Your calls beat {pct}% of {benches} simulated benches given the same pauses. |
-| results.percentile.subPlain | Your calls beat {pct}% of simulated benches given the same pauses. |
-| results.percentile.loss | You gave up {yours}. A typical bench gives up {typical}. |
+| results.percentile.sub | Better than {pct}% of {benches} simulated benches given the same pauses. |
+| results.percentile.subPlain | Better than {pct}% of simulated benches given the same pauses. |
+| results.percentile.top | Better than nearly all of {benches} simulated benches given the same pauses. |
+| results.percentile.bottom | Nearly all of {benches} simulated benches did better with the same pauses. |
+| results.percentile.loss | You gave up {yours} of goal chance, call by call. A typical bench gives up {typical}. The final score counts too, but less. |
 | results.percentile.low | Worst bench |
 | results.percentile.high | Best bench |
 | results.percentile.none | Not enough calls to rank this one. |
@@ -180,6 +182,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | film.loss.aria | {pts} lost |
 | film.loss.none | Nothing lost |
 | film.nothingBetter | Nothing better was on. |
+| film.nothingMuchBetter | Nothing on was clearly better. |
 | film.odds | The board gave it {pct}% to work. |
 | film.value | Worth {value} points of goal chance over the rest of the power play. The better call was worth {best}. |
 | film.value.best | Worth {value} points of goal chance over the rest of the power play. |
@@ -291,7 +294,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | how.figure.aria | A pause on the rink. A solid yellow line shows the call that was made, a dashed green line the better one. |
 | how.figure.caption | From the film room: solid yellow is the call you made, dashed green is the better one. |
 | how.percentile.title | Coach percentile |
-| how.percentile.body | We run simulated benches through the same pauses you faced and rank your calls against theirs. Goals don't move it. Calls do. |
+| how.percentile.body | We run simulated benches through the same pauses you faced and rank yours among them. Your calls do most of it. A goal for you moves you up some, and one against moves you down. |
 | how.numbers.title | Where the numbers come from |
 | how.numbers.real | From NHL play-by-play: shooting, goaltending and faceoffs. |
 | how.numbers.estimate | Our estimates: passing, skating, how the goalie moves and what the kill does. Public data doesn't record those, so we never call them stats. |

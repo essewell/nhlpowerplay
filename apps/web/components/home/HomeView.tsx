@@ -20,14 +20,13 @@ import { useDaily, useHistory, type HomeDaily, type HomeHistory } from "./use-da
 import { WeekStrip } from "./WeekStrip.tsx";
 
 const HEADLINE = "type-wide m-0 text-[clamp(30px,8.6vw,46px)] lg:text-[clamp(52px,4.9vw,70px)]";
-const BLANK_SHIRTS = [null, null, null, null, null] as const;
 
 /** Today's ice. Drawn at once with blank shirts, then with the numbers they wore when the data is in. */
 function Poster({ daily }: { daily: Loadable<HomeDaily> }) {
   const value = daily.status === "ready" ? daily.value : null;
   const paint = useCallback(
     (ctx: Ctx, vp: Viewport) => {
-      paintScene(ctx, posterCamera(vp), vp, posterScene(value?.numbers ?? BLANK_SHIRTS, value?.scenario.strength.pk ?? 4));
+      paintScene(ctx, posterCamera(vp), vp, posterScene(value));
     },
     [value],
   );

@@ -19,6 +19,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm data:sync # data.test.ts reads the synced export
       - run: node --test "packages/engine/src/*.test.ts"
 
   pipeline:

@@ -16,7 +16,7 @@ import { fillCopy, type PlayCopyKey } from "./strings.ts";
 /** Order shown in the picker. */
 export const FORMATION_ORDER = ["umbrella", "one_three_one", "overload", "spread"] as const satisfies readonly PpFormationName[];
 
-export const DEFAULT_FORMATION: PpFormationName = "umbrella";
+export const DEFAULT_FORMATION: PpFormationName = "one_three_one";
 
 export type { FormationSide };
 export type FormationSkaters = 4 | 5 | 6;
@@ -49,7 +49,7 @@ export function clampSkaters(n: number): FormationSkaters {
   return 5;
 }
 
-/** Formations the engine can place, in picker order. Never empty: umbrella is the fallback. */
+/** Formations the engine can place, in picker order. Never empty: the default is the fallback. */
 export function availableFormations(table: object = PP_FORMATIONS): PpFormationName[] {
   const found = FORMATION_ORDER.filter((f) => Object.hasOwn(table, f));
   return found.length > 0 ? found : [DEFAULT_FORMATION];

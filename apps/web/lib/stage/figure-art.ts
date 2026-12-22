@@ -228,7 +228,7 @@ export function drawMan(ctx: Ctx, v: View, m: TinMan): void {
   const z = m.z ?? 0;
   // Reflection in the ice: the same sheet, upside down and faint.
   ctx.save();
-  ctx.globalAlpha = 0.13;
+  ctx.globalAlpha *= 0.13;
   stand(ctx, v, m.x, m.y, -z, m.turn, m.lean ?? 0, -MAN_FT * 0.72);
   ((Math.cos(m.turn) >= 0) === (m.kit === "you") ? manBack : manFront)(ctx, m);
   ctx.restore();

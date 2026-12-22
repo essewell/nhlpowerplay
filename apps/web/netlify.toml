@@ -5,7 +5,7 @@
 # The Next.js runtime (@netlify/plugin-nextjs) is added automatically; do not pin it.
 
 [build]
-  command = "pnpm --filter @powerplay/web build"   # prebuild: no synthetic fixtures; postbuild: same check over .next
+  command = "pnpm --filter @powerplay/web build"   # prebuild: data-sync from data-pipeline/data/export (a bad export fails the build), no synthetic fixtures; postbuild: same check over .next
   publish = "apps/web/.next"
 
 [build.environment]

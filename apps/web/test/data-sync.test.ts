@@ -461,3 +461,28 @@ test("CLI --report on a broken export exits 1, leaves existing data untouched", 
   assert.deepEqual(listTree(outDir), ["old.json"]);
   assert.deepEqual(readdirSync(path.dirname(outDir)), ["data"]);
 });
+
+// --- the committed export --------------------------------------------------------------------
+
+test("real export: valid, every scenario opens in all four formations, the schedule uses each once", () => {
+  const exportDir = fileURLToPath(new URL("../../../data-pipeline/data/export/", import.meta.url));
+  const r = reportExport({ exportDir, expectedFiles: EXPORT_FILES.files, validate: validateExportFile, crossCheck: checkExport });
+  assert.deepEqual([...r.validationErrors, ...r.crossErrors], []);
+  assert.ok(r.report !== null);
+  const { scenarios, scenarios_loaded: loaded, endless_index: endless, schedule } = r.report.counts;
+  assert.ok(scenarios !== undefined && scenarios > 0);
+  assert.deepEqual([loaded, endless, schedule], [scenarios, scenarios, scenarios]);
+  assert.deepEqual(r.report.shapeFallbacks, {}, "no field had to be guessed");
+
+  const read = (rel: string): unknown => JSON.parse(readFileSync(path.join(exportDir, rel), "utf8"));
+  const days = read("schedule.json") as { scenario_id: string }[];
+  assert.equal(new Set(days.map((d) => d.scenario_id)).size, scenarios);
+  for (const { scenario_id: id } of days) {
+    const sc = parseScenarioStrict(read(`scenarios/${id}.json`), id);
+    if (!sc.ok) assert.fail(sc.error);
+    for (const team of [[...sc.value.pp.skaters, ...sc.value.pp.bench, sc.value.pp.goalie], [...sc.value.pk.skaters, sc.value.pk.goalie]]) {
+      assert.equal(new Set(team.map((p) => p.number)).size, team.length, `${id}: two teammates share a number`);
+      for (const p of team) assert.ok(p.first.trim() !== "" && p.last.trim() !== "" && p.number > 0, `${id}: player ${p.id} has no name or number`);
+    }
+  }
+});

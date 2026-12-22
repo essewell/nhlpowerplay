@@ -72,7 +72,7 @@ test("data: runInput returns the engine input and view loads as Loadable", async
   const src = fixtureSource();
   const run = await src.runInput(SCENARIO_A);
   assert.ok(run.ok);
-  assert.equal(run.value.loaded.input.settings.formation, "umbrella");
+  assert.equal(run.value.loaded.input.settings.formation, "one_three_one");
   assert.equal(run.value.loaded.input.settings.askEveryTouch, false);
   const view = await loadScenarioView(SCENARIO_A, src);
   assert.equal(view.status, "ready");

@@ -67,6 +67,8 @@ export interface RunSnapshot {
   calls: Call[];             // applied calls, in order (persisted; replay key with seed)
   flags: RatingFlag[];       // loader fallbacks -> "League average" tags
   error: string | null;
+  /** Grade of the call that led to this snapshot; null when no call did (start, continue, resume, an ignored call). */
+  review: CallReview | null;
   busy: boolean;             // true while a CALL is in flight (disable buttons: edge 9)
 }
 
@@ -82,6 +84,8 @@ export interface PauseStill {
   ppSpots: RunState["ppSpots"];
   pkPos: RunState["pkPos"];
   puck: { x: number; y: number };
+  /** Where he stood and how late he was: often the reason a shot was worth taking. */
+  goalie: RunState["goalie"];
   carrierId: number | null;
 }
 

@@ -20,7 +20,7 @@ import { toScenarioView } from "./view.ts";
 export const DATA_BASE: string = process.env.NEXT_PUBLIC_DATA_BASE ?? "/data";
 
 /** v1 run defaults (no settings UI). Same values data-sync cross-checks every scenario under. */
-export const V1_LOAD_OPTS: LoadOpts = { formation: "umbrella", askEveryTouch: false };
+export const V1_LOAD_OPTS: LoadOpts = { formation: "one_three_one", askEveryTouch: false };
 
 /** Scenario ids double as file names; refuse anything that could escape the scenarios/ directory. */
 const SCENARIO_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
