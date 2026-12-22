@@ -9,7 +9,7 @@ import { stationFor } from "../stage/choreo.ts";
 import { layoutOf } from "../stage/layout.ts";
 import { cameraFor } from "../stage/stations.ts";
 import { pauses } from "../testing/pauses.ts";
-import { benchRead, boardFor, chance, FRESH_SETUP, modeCounts, MODES4, spreadTags, type Board, type Box, type Setup } from "./choices.ts";
+import { benchRead, boardFor, chance, FRESH_SETUP, freshSetup, lastShot, modeCounts, MODES4, spreadTags, type Board, type Box, type Setup } from "./choices.ts";
 import { choiceAt, placeTags, TAG } from "./ice-tags.ts";
 
 /** The rink on a phone, a big phone, a phone held sideways and a desktop. */
@@ -146,6 +146,19 @@ test("same snapshot and setup, same board; the snapshot is not touched", () => {
     for (const s of setups(snap)) assert.deepEqual(boardFor(snap, s), boardFor((again[i] as typeof again[number]).snap, s), label);
     assert.equal(JSON.stringify(snap), before, label);
   });
+});
+
+test("the last second opens on the shot, and only the last second does", () => {
+  const snap = one("decision");
+  const cutTo = (fits: (type: string) => boolean): typeof snap => ({ ...snap, options: snap.options.map((o) => ({ ...o, cutByClock: !fits(o.call.type) })) });
+  const horn = cutTo((x) => x === "shoot");
+  assert.equal(lastShot(horn), true);
+  assert.equal(freshSetup(horn).mode, "shoot");
+  assert.match(benchRead(horn), /one more shot/);
+  for (const other of [cutTo(() => true), cutTo(() => false), cutTo((x) => x !== "shoot"), { ...horn, options: [] }, one("faceoff")]) {
+    assert.equal(lastShot(other), false);
+    assert.equal(freshSetup(other), FRESH_SETUP);
+  }
 });
 
 test("benchRead has a filled-in line for every pause", () => {

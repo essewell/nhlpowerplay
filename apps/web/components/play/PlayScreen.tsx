@@ -13,7 +13,7 @@ import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
 import { spotName, t } from "../../lib/copy.ts";
 import { matchupLine, periodWords, situationHeadline } from "../../lib/home-logic.ts";
-import { benchRead, boardFor, FRESH_SETUP, modeCounts, MODES4, type Choice, type Setup } from "../../lib/play/choices.ts";
+import { benchRead, boardFor, FRESH_SETUP, freshSetup, modeCounts, MODES4, type Choice, type Setup } from "../../lib/play/choices.ts";
 import { lastCallIndex, narrate, type Narration } from "../../lib/play/narrate.ts";
 import { carrierOf, playerLabel } from "../../lib/play/options.ts";
 import { formatClock, periodClockLeftS, ppRemainingS } from "../../lib/play/scoreboard.ts";
@@ -121,7 +121,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   /** Calls made since the page opened, newest first. */
   const [made, setMade] = useState<readonly Outcome[]>([]);
-  const [setup, setSetup] = useState<Setup>(FRESH_SETUP);
+  const [setup, setSetup] = useState<Setup>(() => freshSetup(snapshot));
   const [hot, setHot] = useState<string | null>(null);
   const [gliding, setGliding] = useState(false);
   const [replay, setReplay] = useState(false);
@@ -181,7 +181,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     shownRef.current = s;
     setShown(s);
     setBoardAt(s);
-    setSetup(FRESH_SETUP);
+    setSetup(freshSetup(s));
     setPlaying(false);
     aiming.current = false;
     player.current?.hold(stillScene(s.state, numbersOf(s), s.machineState === "intro" || s.machineState === "ended" ? 0 : 1), restingStation(s), s.state.carrier.kind === "pp" ? s.state.carrier.id : null, 1);
