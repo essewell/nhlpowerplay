@@ -139,6 +139,9 @@ def validate_scenario(scen: dict[str, Any]) -> None:
     if (got_pp, got_pk) != (want_pp, want_pk):
         raise ScenarioInvalid(f"{sid}: on-ice skaters {got_pp}v{got_pk} from shifts do not match strength "
                               f"{strength}" + (" (PP goalie pulled)" if scen["state"].get("goalie_pulled") else ""))
+    if not (scen["pp"].get("goalie") and scen["pk"].get("goalie")):
+        # The app requires both; a pulled PP goalie has no one to name, so those are left out too.
+        raise ScenarioInvalid(f"{sid}: no goalie on ice for one side in the shift chart")
 
 
 def resolve_curated(moment: dict[str, Any], client: NhlClient) -> dict[str, Any]:

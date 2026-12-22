@@ -415,7 +415,14 @@ def build_mined(conn: sqlite3.Connection, reader: Any, limit: int = config.DAILY
             excluded.append((sid, "not_playable", f"after rebuild: pp_remaining_s={fresh['pp_remaining_s']}, "
                                                   f"start_t={fresh['start_t']}, end_t={fresh['end_t']}"))
             continue
-        scen = scenarios.scenario_from_segment(seg, game.header, game.roster, game.shifts, sid)
+        scen = scenarios.scenario_from_segment(
+            seg, game.header, game.roster, game.shifts, sid,
+            stage="P" if game.header.game_type == config.GAME_TYPE_PLAYOFF else "R")
+        # The app's schema requires these; everything in them comes from the play-by-play itself.
+        pp, pk = scen["pp"]["abbrev"], scen["pk"]["abbrev"]
+        scen["narrative"] = {"title": f"{pp} power play against {pk}, {game.header.date}",
+                             "sources": [config.WEB_BASE + config.PBP_PATH.format(game_id=gid)]}
+        scen["verification"] = {"status": "built_from_pbp", "warnings": []}
         try:
             scenarios.validate_scenario(scen)
         except scenarios.ScenarioInvalid as exc:

@@ -41,14 +41,15 @@ class Situation:
         return self.away_skaters, self.away_goalie, self.home_skaters
 
     def is_power_play(self, is_home: bool) -> bool:
-        """True if this side has a man advantage, excluding an extra attacker.
+        """True if this side has a man advantage, ignoring either side's extra attacker.
 
         6v5 with a pulled goalie is NOT a power play; 6v4 on a PP is; 4v3 in
-        3-on-3 OT is.
+        3-on-3 OT is; 5v5 where the other side is a man short with its goalie
+        pulled is (the NHL scores an empty-net goal there as a PP goal).
         """
         own, own_goalie, opp = self.skaters(is_home)
-        effective = own - (1 if own_goalie == 0 else 0)
-        return effective > opp
+        opp_goalie = self.skaters(not is_home)[1]
+        return own - (1 - own_goalie) > opp - (1 - opp_goalie)
 
     def label(self, is_home: bool) -> str:
         own, _, opp = self.skaters(is_home)
