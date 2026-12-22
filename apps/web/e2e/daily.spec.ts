@@ -1,194 +1,126 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { t } from "../lib/copy.ts";
-import { fillCopy } from "../lib/play/strings.ts";
-import { axeViolations, tRegex } from "./support.ts";
+import { GRADE_EMOJI } from "../lib/results-logic.ts";
+import {
+  byDock, byKeyboard, calls, COLD_MS, dock, landed, nextTurn, onTheIce, playOut, resultsKey, resumedLine, rink, RUN_TIMEOUT_MS, savedRun,
+  startDaily, startKey,
+} from "./bench.ts";
+import { axeViolations, escapeRe, fixtureScenario, tRegex } from "./support.ts";
 
-/** Hard stop for the play loop (docs: max 120 calls). */
-const MAX_CALLS = 120;
-/** How long one screen may take to appear after the previous call. */
-const SCREEN_TIMEOUT_MS = 20_000;
-const POLL_MS = 100;
-/** Characters of visible page text shown in a failure message. */
-const SHEET_TEXT_CHARS = 700;
+/** Simulated benches are run through every pause before there is a percentile. */
+const GRADING_MS = 60_000;
+const ENDINGS = new RegExp(`^(${[t("results.banner.goal"), t("results.banner.noGoal"), t("results.banner.shortie")].map(escapeRe).join("|")}|${t("results.banner.goals", { n: "\\d+" })})$`);
+const banner = (page: Page) => page.getByRole("heading", { level: 1, name: ENDINGS });
 
-type Screen = "results" | "intro" | "faceoff" | "entry" | "breakout" | "shot" | "decision" | "celebration";
+test.beforeEach(() => { test.setTimeout(RUN_TIMEOUT_MS); });
 
-const exactName = (s: string): RegExp => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
-
-async function sheetText(page: Page): Promise<string> {
-  const text = await page.locator("body").innerText().catch(() => "(page not readable)");
-  return text.replace(/\s+/g, " ").slice(0, SHEET_TEXT_CHARS);
-}
-
-/** Which screen is showing right now; polls until one is, or fails with the visible text. O(screens) per poll. */
-async function currentScreen(page: Page, calls: number): Promise<Screen> {
-  const probes: [Screen, () => Locator][] = [
-    ["intro", () => page.getByRole("button", { name: exactName(t("home.daily.cta")) })],
-    ["faceoff", () => page.getByRole("heading", { name: t("faceoff.title") })],
-    ["entry", () => page.getByRole("heading", { name: t("entry.title") })],
-    ["breakout", () => page.getByRole("heading", { name: fillCopy("breakout.title") })],
-    ["shot", () => page.getByRole("heading", { level: 1, name: tRegex("shot.title") })],
-    ["decision", () => page.getByRole("tablist", { name: t("pause.tabs") })],
-    ["celebration", () => page.getByRole("button", { name: t("celebrate.continue") })],
-  ];
-  const deadline = Date.now() + SCREEN_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (new URL(page.url()).pathname === "/results") return "results";
-    for (const [name, loc] of probes) {
-      if (await loc().isVisible()) return name;
-    }
-    await page.waitForTimeout(POLL_MS);
-  }
-  throw new Error(`No known play screen after ${SCREEN_TIMEOUT_MS} ms (calls made: ${calls}, url ${page.url()}). Visible text: ${await sheetText(page)}`);
-}
-
-async function clickFirstEnabled(group: Locator, what: string, page: Page): Promise<void> {
-  const btn = group.locator(`button:enabled:not([aria-label="${t("a11y.estimateInfo")}"])`).first();
-  try {
-    await btn.waitFor({ state: "visible", timeout: SCREEN_TIMEOUT_MS });
-  } catch {
-    throw new Error(`No enabled ${what} to pick. Visible text: ${await sheetText(page)}`);
-  }
-  await btn.click();
-}
-
-/** Opening faceoff: first taker, first target, "Drop the puck". */
-async function doFaceoff(page: Page): Promise<void> {
-  await clickFirstEnabled(page.getByRole("group", { name: t("faceoff.taker.label") }), "faceoff taker", page);
-  await clickFirstEnabled(page.getByRole("group", { name: t("faceoff.target.label") }), "faceoff target", page);
-  await page.getByRole("button", { name: t("faceoff.cta") }).click();
-}
-
-/** Zone entry / breakout: one tap on the first enabled option. */
-async function doMethod(page: Page, screen: Screen): Promise<void> {
-  // The entry sheet also has lane and setup buttons; only the method rows are options here.
-  const scope = screen === "entry" ? page.getByRole("group", { name: fillCopy("entry.methods.label") }) : page.locator("section");
-  await clickFirstEnabled(scope, "call option", page);
-}
-
-/** Shot picker: first shot type + first target that together enable "Shoot", then Shoot. */
-async function doShot(page: Page): Promise<void> {
-  const types = page.getByRole("group", { name: t("shot.section.type") }).locator("button:enabled");
-  const targets = page.getByRole("group", { name: t("shot.section.target") }).locator("button");
-  const shoot = page.getByRole("button", { name: exactName(t("shot.cta")) });
-  const typeCount = await types.count();
-  for (let i = 0; i < typeCount; i += 1) {
-    await types.nth(i).click();
-    const corners = await targets.count();
-    for (let j = 0; j < corners; j += 1) {
-      if (!(await targets.nth(j).isEnabled())) continue;
-      await targets.nth(j).click();
-      if (await shoot.isVisible()) {
-        await shoot.click();
-        return;
-      }
-    }
-  }
-  throw new Error(`Shot picker offered no shot type + target combination. Visible text: ${await sheetText(page)}`);
-}
-
-/**
- * Decision pause. The first pause takes the PASS tab's first row; the next goes SHOOT so both paths run.
- * An empty PASS tab falls through to SHOOT.
- * Returns true when the call was a shot (the picker then takes over the next iteration).
- */
-async function doDecision(page: Page, preferShoot: boolean): Promise<boolean> {
-  const panelRows = page.getByRole("tabpanel").locator(`button:enabled:not([aria-label="${t("a11y.estimateInfo")}"])`);
-  if (!preferShoot) {
-    await page.getByRole("tab", { name: t("pause.tab.pass") }).click();
-    const first = panelRows.first();
-    const appeared = await first.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
-    if (appeared) {
-      await first.click();
-      return false;
-    }
-  }
-  await page.getByRole("tab", { name: t("pause.tab.shoot") }).click();
-  await page.getByRole("button", { name: fillCopy("play.shoot.open") }).click();
-  return true;
-}
-
-test.describe("Daily, start to finish (390x844 touch)", () => {
-  test("plays the Daily from Home to Results, then the Daily is locked", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: t("home.daily.cta") }).tap();
-    await expect(page).toHaveURL(/\/play\/daily$/);
-
-    // Pick a starting formation, then press start.
-    const oneThreeOne = page.getByRole("button", { name: /^1-3-1\./ });
-    await oneThreeOne.tap();
-    await expect(oneThreeOne).toHaveAttribute("aria-pressed", "true");
-    const start = page.getByRole("button", { name: exactName(t("home.daily.cta")) });
-    await start.tap();
-    await expect(start, "intro should leave after pressing start").toBeHidden();
-
-    let calls = 0;
-    let decisions = 0;
-    let axeChecked = false;
-    const visited: Screen[] = [];
-    for (;;) {
-      const screen = await currentScreen(page, calls);
-      if (screen === "results") break;
-      if (visited[visited.length - 1] !== screen) visited.push(screen);
-      if (calls >= MAX_CALLS) {
-        throw new Error(`Daily still running after ${MAX_CALLS} calls (screen: ${screen}). Visible text: ${await sheetText(page)}`);
-      }
-      switch (screen) {
-        case "intro":
-          throw new Error(`Back on the intro after starting. Visible text: ${await sheetText(page)}`);
-        case "faceoff":
-          await doFaceoff(page);
-          calls += 1;
-          break;
-        case "entry":
-        case "breakout":
-          await doMethod(page, screen);
-          calls += 1;
-          break;
-        case "shot":
-          await doShot(page);
-          calls += 1;
-          break;
-        case "decision": {
-          if (!axeChecked) {
-            axeChecked = true;
-            // Wait for the option rows so axe sees the real sheet, not the loading skeleton.
-            await page.getByRole("tabpanel").locator("button:enabled").first().waitFor({ timeout: SCREEN_TIMEOUT_MS });
-            expect.soft(await axeViolations(page), "axe on /play/daily (decision pause)").toEqual([]);
-          }
-          const shot = await doDecision(page, decisions % 2 === 1);
-          decisions += 1;
-          if (!shot) calls += 1;
-          break;
-        }
-        case "celebration":
-          await page.getByRole("button", { name: t("celebrate.continue") }).click();
-          break;
-      }
-      // Let the click land before probing again (the next screen replaces this one).
-      await page.waitForTimeout(POLL_MS);
-    }
-
-    test.info().annotations.push({ type: "screens visited", description: `${visited.join(" > ")} (${calls} calls)` });
-
-    // Results: banner (goal / kill held / shorthanded goal), axe, and the URL contract.
-    await expect(page).toHaveURL(/\/results\?mode=daily$/);
-    const banner = page.getByText(
-      new RegExp(`^(${[t("results.banner.goal"), t("results.banner.noGoal"), t("results.banner.shortie")].map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`),
-    );
-    await expect(banner).toBeVisible();
-    expect.soft(await axeViolations(page), "axe on /results").toEqual([]);
-
-    // Reload: the finished run is stored, so Results renders again.
-    await page.reload();
-    await expect(banner).toBeVisible();
-
-    // Daily is locked: Home shows the played state, and /play/daily bounces back to Results.
-    await page.goto("/");
-    await expect(page.getByText(tRegex("home.daily.played"))).toBeVisible();
-    await expect(page.getByRole("link", { name: t("home.daily.played.cta") })).toBeVisible();
-    await expect(page.getByRole("link", { name: t("home.daily.cta") })).toHaveCount(0);
-    await page.goto("/play/daily");
-    await expect(page).toHaveURL(/\/results\?mode=daily$/);
+test("Home to Results by tapping the ice, then share it; the Daily is played once", async ({ page }) => {
+  await page.addInitScript(() => {
+    // No share sheet, and a clipboard the test can read, whatever the machine has.
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { document.documentElement.dataset.copied = text; } } });
   });
+  const { pp, pk } = fixtureScenario();
+  await page.goto("/");
+  await page.getByRole("link", { name: t("home.daily.cta") }).tap();
+  await expect(page).toHaveURL(/\/play\/daily$/, { timeout: COLD_MS });
+  await expect(rink(page)).toBeVisible();
+  await expect(page.locator("main header")).toContainText(new RegExp(`${pp} \\d+.*${pk} \\d+`));
+  await startKey(page).tap();
+
+  const made = await playOut(page, "daily", async (p, n) => {
+    await expect(rink(p), "the rink never leaves").toBeVisible();
+    if (n > 0) await expect(p.getByTestId("last-call")).toBeVisible();
+    await onTheIce(p, n);
+  });
+  expect(made).toBeGreaterThan(0);
+  expect((await savedRun(page, "daily"))?.ended).toBe(true);
+  await expect(rink(page)).toBeVisible();
+  await resultsKey(page).tap();
+
+  await expect(page).toHaveURL(/\/results\?mode=daily$/, { timeout: COLD_MS });
+  await expect(banner(page)).toBeVisible();
+  await expect(page.getByText(new RegExp(t("home.daily.number", { n: "\\d+" })))).toBeVisible();
+  const share = page.getByRole("button", { name: t("share.cta"), exact: true });
+  await share.waitFor({ timeout: GRADING_MS });
+  const graded = await page.getByRole("list", { name: t("film.list.label") }).getByRole("listitem").count();
+  expect(graded, "every call is in the film room").toBe(made);
+  expect.soft(await axeViolations(page), "axe on /results").toEqual([]);
+
+  await share.tap();
+  await expect(page.getByRole("dialog", { name: t("share.dialog.title") })).toBeVisible();
+  await expect(page.getByText(t("share.copied"), { exact: true })).toBeVisible();
+  const lines = (await page.evaluate(() => document.documentElement.dataset.copied ?? "")).split("\n");
+  expect(lines[0]).toMatch(tRegex("share.daily"));
+  expect(lines[1]).toMatch(tRegex("share.line"));
+  const emoji = Object.values(GRADE_EMOJI);
+  expect(Array.from(lines[2] ?? "").filter((c) => emoji.includes(c)), "one mark per call").toHaveLength(graded);
+  expect(lines[lines.length - 1]).toBe(new URL(page.url()).origin);
+
+  // The finished run is stored: Results renders again, Home shows it, and there is no second attempt.
+  await page.reload();
+  await expect(banner(page)).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText(tRegex("home.daily.played"))).toBeVisible();
+  await expect(page.getByRole("link", { name: t("home.daily.played.cta") })).toBeVisible();
+  await expect(page.getByRole("link", { name: t("home.daily.cta"), exact: true })).toHaveCount(0);
+  await page.goto("/play/daily");
+  await expect(page).toHaveURL(/\/results\?mode=daily$/);
+});
+
+test("a whole power play on the keyboard alone", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: t("home.daily.cta") }).press("Enter");
+  await startKey(page).press("Enter");
+  await expect(startKey(page)).toHaveCount(0);
+
+  // The first call with Tab and Enter, the rest with the number keys.
+  expect(await nextTurn(page)).toBe("call");
+  await calls(page).first().press("Enter");
+  await landed(page, "daily", 1);
+  await nextTurn(page);
+  await expect(dock(page), "focus waits at the dock, not at the top of the page").toBeFocused();
+  await playOut(page, "daily", byKeyboard, { from: 1 });
+
+  await resultsKey(page).press("Enter");
+  await expect(page).toHaveURL(/\/results\?mode=daily$/, { timeout: COLD_MS });
+  await expect(banner(page)).toBeVisible();
+});
+
+test("reload in the middle: same pause, same clocks, same calls, and it plays on", async ({ page }) => {
+  await startDaily(page);
+  const before = 3;
+  for (let n = 0; n < before; n++) {
+    expect(await nextTurn(page)).toBe("call");
+    await byDock(page, n);
+    await landed(page, "daily", n + 1);
+  }
+  expect(await nextTurn(page)).toBe("call");
+  const look = async () => ({
+    title: await dock(page).getByRole("heading", { level: 2 }).innerText(),
+    scoreboard: await page.locator("main header").innerText(),
+    calls: await calls(page).allInnerTexts(),
+    saved: await savedRun(page, "daily"),
+  });
+  const left = await look();
+
+  await page.reload();
+  await expect(resumedLine(page)).toBeVisible();
+  await expect(startKey(page), "no second intro").toHaveCount(0);
+  expect(await look()).toEqual(left);
+  await page.goto("/");
+  await page.getByRole("link", { name: t("home.daily.cta.resume") }).click();
+  await expect(resumedLine(page)).toBeVisible();
+  expect(await look()).toEqual(left);
+  await byDock(page, before);
+  await landed(page, "daily", before + 1);
+});
+
+test("reduced motion: a run still plays to its end by itself", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await startDaily(page);
+  await playOut(page, "daily", byDock, { skip: false });
+  const endings = [t("pause.end.goal"), t("pause.end.expired"), t("pause.end.cleared"), t("pause.end.shortie")];
+  await expect(dock(page).getByText(new RegExp(`^(${endings.map(escapeRe).join("|")})$`))).toBeVisible();
+  await expect(rink(page)).toBeVisible();
 });

@@ -28,7 +28,7 @@ export function fixtureScenario(): FixtureScenario {
   return { id: raw.id, pp: raw.pp.abbrev, pk: raw.pk.abbrev };
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Anchored RegExp for a copy template with each `{var}` replaced by `.+?`. */
 export function copyRegex(template: string, flags = ""): RegExp {

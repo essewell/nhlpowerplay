@@ -19,6 +19,8 @@ function checkedOut(): string {
 }
 
 const nextConfig: NextConfig = {
+  // The dev badge sits in the bottom-left corner, on top of the dock's keys.
+  devIndicators: false,
   env: { BUILD_COMMIT: checkedOut() },
   // Monorepo: trace files from the repo root so workspace packages are included.
   outputFileTracingRoot: repoRoot,
