@@ -12,7 +12,7 @@ const LINKS = [
 /** Site footer: the four static pages and the non-affiliation notice (docs/LAUNCH.md). */
 export function Footer() {
   return (
-    <footer className="mx-auto w-full max-w-[1120px] px-4 pb-8 pt-10 text-[15px] sm:px-6">
+    <footer className="mx-auto w-full max-w-[1200px] px-4 pb-8 pt-10 text-[15px] sm:px-6">
       <nav aria-label={t("footer.nav.label")}>
         <ul className="-ml-2 m-0 flex list-none flex-wrap p-0">
           {LINKS.map((link) => (
