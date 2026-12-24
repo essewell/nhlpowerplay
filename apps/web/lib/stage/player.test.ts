@@ -125,3 +125,18 @@ test("starting another call ends the first", async () => {
   await settle();
   assert.deepEqual([told.done, p.playing], [true, true]);
 });
+
+test("the table is drawn at the screen's pixel density from the first frame on, through a goal and its shake", async () => {
+  const { tl, prev } = timeline(true);
+  const set: number[][] = [];
+  const pen = new Proxy(() => brush, { get: (_t, k) => (k === "setTransform" ? (...m: number[]) => { set.push(m); } : Reflect.get(brush as object, k)), set: () => true });
+  const p = new StagePlayer(canvas(pen), {});
+  p.hold(stillScene(prev, OPTS, 1), { at: "bench" }, null);
+  frames(FRAME_MS);
+  // see-through men reset the pen to 1:1 for a moment; the frame itself always starts at the density (2 here).
+  assert.deepEqual(set[0]?.map((v) => v + 0), [2, 0, 0, 2, 0, 0], "a canvas ignores a transform that holds NaN");
+  void p.play(tl);
+  frames(tl.duration);
+  assert.ok(set.length > 1 && set.flat().every(Number.isFinite), "every transform is one the canvas accepts");
+  assert.ok(set.some((m) => m[4] !== 0), "and the goal still shakes the table");
+});

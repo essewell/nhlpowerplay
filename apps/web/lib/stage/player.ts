@@ -52,7 +52,8 @@ export class StagePlayer {
   private move = { t0: 0, ms: 1 };
   private run: Run | null = null;
   private tableKey = "";
-  private shakeAt = -Infinity;
+  /** Long over. Must be finite: the shake goes into setTransform, and a canvas ignores a transform that holds NaN. */
+  private shakeAt: number = -FEEL.SHAKE_MS;
   private dead = false;
 
   constructor(canvas: HTMLCanvasElement, hooks: PlayerHooks) {

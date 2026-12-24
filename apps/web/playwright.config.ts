@@ -12,7 +12,8 @@ const CI = Boolean(process.env.CI);
 const EXTERNAL = process.env.E2E_BASE_URL;
 
 /**
- * Mobile-first e2e (docs/KICKOFF.md Step 4 gate). One chromium project at 390x844 / DPR 3, touch.
+ * Mobile-first e2e (docs/KICKOFF.md Step 4 gate). Chromium at 390x844 / DPR 3, touch; `screens.spec.ts`
+ * also sets its own sizes and runs in WebKit.
  * `next dev` on a dedicated port serves SYNTHETIC fixtures synced into public/data-e2e; teardown deletes them.
  * The real public/data is never touched.
  * Each test gets a fresh browser context, so localStorage starts empty.
@@ -44,6 +45,8 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    /** iPhones: only what a second engine can draw differently, to keep the run short. */
+    { name: "webkit", testMatch: "**/screens.spec.ts", use: { browserName: "webkit", hasTouch: true } },
   ],
   webServer: EXTERNAL
     ? undefined
