@@ -143,21 +143,12 @@ interface At { x: number; y: number }
 const DRAG_STEPS = 12;
 /** One finger down, along and up, as the browser itself would see it: it decides whether that scrolls the page. */
 export async function drawByThumb(page: Page, from: At, to: At): Promise<void> {
-  await page.evaluate(() => {
-    const w = window as unknown as { seen?: string[] };
-    if (w.seen !== undefined) return;
-    const seen: string[] = w.seen = [];
-    for (const k of ["pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchmove", "touchend", "touchcancel", "click"]) {
-      window.addEventListener(k, (e) => { const q = e as PointerEvent; seen.push(`${k} ${Math.round(q.clientX)},${Math.round(q.clientY)} on ${(e.target as Element).tagName} action ${getComputedStyle((e.target as Element).parentElement ?? document.body).touchAction}`); }, true);
-    }
-  });
   const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", p?: At) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p === undefined ? [] : [p] });
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", p?: At) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p === undefined ? [] : [{ x: p.x, y: p.y }] });
   await send("touchStart", from);
   for (let i = 1; i <= DRAG_STEPS; i++) await send("touchMove", { x: from.x + ((to.x - from.x) * i) / DRAG_STEPS, y: from.y + ((to.y - from.y) * i) / DRAG_STEPS });
   await send("touchEnd");
   await cdp.detach();
-  console.log(JSON.stringify({ from, to, seen: await page.evaluate(() => (window as unknown as { seen?: string[] }).seen?.splice(0)) }));
 }
 /** A point part of the way from a man to the middle of the zone: always ice he can skate to. */
 export async function inside(page: Page, p: At, share = 0.5): Promise<At> {
