@@ -135,7 +135,9 @@ export function shotQuality(option: ShotOption, at: Vec2, goalie: GoalieState, s
   const d = dist(at, NET);
   const beaten = QUALITY.SET + (QUALITY.LATE - QUALITY.SET) * goalie.late * (loose ? 1 : SHOT_OPTIONS[option].keepsLate);
   // The kill always has a body on the man at the net front, whatever the shape says.
-  const bodies = nearestThreat(at, pkPos.map((pos) => ({ pos })), QUALITY.CROWD_SIGMA_FT) + (d <= TEMPO.NET_FT ? QUALITY.CROWD_NET : 0);
+  // A wrap-around is finished at the post, wherever he starts it, so that is where they meet him.
+  const meet = option === "wrap_around" ? { x: NET.x - GOAL_LINE_FT, y: clamp(at.y, -POST_Y, POST_Y) } : at;
+  const bodies = nearestThreat(meet, pkPos.map((pos) => ({ pos })), QUALITY.CROWD_SIGMA_FT) + (d <= TEMPO.NET_FT ? QUALITY.CROWD_NET : 0);
   const crowd = Math.max(QUALITY.CROWD_MIN, 1 - QUALITY.CROWD * bodies * (loose ? QUALITY.CROWD_LOOSE : 1));
   // A wrap-around ends in front of the net wherever it starts.
   const angle = option !== "wrap_around" && d > 0
