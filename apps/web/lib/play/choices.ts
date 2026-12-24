@@ -61,8 +61,8 @@ export interface Board {
   segments: { label: string; items: Segment[] }[];
   /** What the percentage on every choice means. */
   meaning: string;
-  /** The drawn play, painted on the ice, and what the bench says about it. */
-  drawn?: { play: DrawnPlay; read: string };
+  /** The drawn play, painted on the ice. */
+  drawn?: DrawnPlay;
 }
 
 const FACEOFF_TARGETS = ["point", "half_wall", "back"] as const satisfies readonly FaceoffTarget[];
@@ -131,14 +131,14 @@ function drawnBoard(snap: RunSnapshot, s: Setup): Board | null {
   return {
     kind: "decision", segments, meaning: fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null ? "bench.meaning.skate" : "bench.meaning.drawn"),
     choices: [{ key: "drawn", call: d.option.call, label, sub: fillCopy("bench.drawn.time", { s: d.option.durationS }), spoken: label, p: d.option.p, cut: d.option.cutByClock, at: { ...d.end, z: 0, head: 0 } }],
-    drawn: { play: d.painted, read: fillCopy("bench.drawn.read", { name: name(snap.state.carrier.id), pct: pctValue(d.keep.p) }) },
+    drawn: d.painted,
   };
 }
 
 /** "14% shot from there": the best shot a move opens up, or null when the engine did not say or there is none. */
 const opens = (o: CallOption): string | null => { const p = o.breakdown["nextShot"]; return p === undefined || p === 0 ? null : fillCopy("bench.opens", { chance: chance(p) }); };
 /** ft. The tag of a rim hangs on the boards just past him, where it comes from. */
-const RIM_TAG = { PAST: 11, X_MAX: 94, Y: 39 } as const;
+const RIM_TAG = { PAST: 14, X_MAX: 94, Y: 39 } as const;
 
 /** Everything on offer at this pause, with the player's setup applied. null when the run is not waiting for a call. */
 export function boardFor(snap: RunSnapshot, s: Setup): Board | null {

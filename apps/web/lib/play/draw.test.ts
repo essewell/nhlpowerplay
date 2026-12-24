@@ -79,8 +79,8 @@ test("the board of a drawn play: one call the engine accepts at its own chance, 
       assert.ok(applyCall(snap.state, snap.input, c.call, snap.state.callCount).ok, `${label} ${act.id}`);
       assert.equal(next.segments.length, act.id === "pass" || act.id === "one_timer" ? 2 : 1, label);
       for (const to of next.segments[1]?.items ?? []) assert.equal(boardFor(snap, { ...setup, ...to.patch })?.segments[1]?.items.find((i) => i.on)?.id, to.id, label);
-      assert.ok(!/[{}]|undefined/.test(JSON.stringify([c.label, c.sub, next.meaning, next.drawn.read])), label);
-      if (act.id === "shoot") { shots++; assert.ok(next.drawn.play.then.at(-1)?.shot, label); }
+      assert.ok(!/[{}]|undefined/.test(JSON.stringify([c.label, c.sub, next.meaning])), label);
+      if (act.id === "shoot") { shots++; assert.ok(next.drawn.then.at(-1)?.shot, label); }
     }
     assert.deepEqual(boardFor(snap, { ...setup, next: { act: "pass", to: -1 } }), b, `${label}: a pass to nobody is no pass`);
   }

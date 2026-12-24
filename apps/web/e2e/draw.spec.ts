@@ -21,6 +21,11 @@ test("by thumb: two men drawn, a pass at the end, and it runs; the page never sc
   await dock(page).locator('[data-pick="pass"]').tap();
   const to = dock(page).getByRole("radiogroup", { name: fillCopy("bench.then.to"), exact: true });
   await to.getByRole("radio").last().tap();
+  // A Pixel with Chrome's bars showing: everything a drawn play needs fits without scrolling.
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 412, height: 780 });
+  await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: "the dock does not scroll" }).toBeLessThanOrEqual(1);
+  if (phone !== null) await page.setViewportSize(phone);
   const picked = await to.getByRole("radio", { checked: true }).getAttribute("data-pick");
   await drawnKey(page).tap();
   await landed(page, "daily", n + 1);

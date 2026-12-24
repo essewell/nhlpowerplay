@@ -12,8 +12,9 @@ const LONG_LABEL = 9;
 const MODE_COPY = { pass: "pause.tab.pass", skate: "pause.tab.skate", shoot: "pause.tab.shoot", set_play: "pause.tab.setplay" } as const;
 
 /** How much of a phone's row a key takes. Beside the rink every key has its own row. */
-type Share = "row" | "half" | "third";
+type Share = "own" | "row" | "half" | "third";
 const SHARE: Record<Share, string> = {
+  own: "",
   row: "col-span-6 side:col-span-1",
   half: "col-span-3 side:col-span-1",
   third: "col-span-2 flex-col items-start justify-center gap-0.5 side:col-span-1 side:flex-row side:items-center side:justify-start side:gap-2",
@@ -106,13 +107,15 @@ export function Dock({ board, setup, counts, title, read, pressure, hot, disable
   onSetup: (patch: Partial<Setup>) => void;
   children?: React.ReactNode;
 }) {
+  const drawn = board.drawn !== undefined;
   const net = board.kind === "decision" && setup.mode === "shoot" && board.choices.length === 5;
   return (
     <div className="flex flex-col gap-2.5 lg:h-full">
       <div className="flex flex-col gap-0.5">
-        <h2 className="type-wide m-0 text-[20px] leading-tight lg:text-[23px]">{title}</h2>
-        {pressure === null ? null : <Pressure level={pressure} />}
-        <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>
+        {/* A drawn play needs the room on a phone, and the ice shows who has the puck. */}
+        <h2 className={cx("type-wide m-0 text-[20px] leading-tight lg:text-[23px]", drawn && "sr-only side:not-sr-only")}>{title}</h2>
+        {pressure === null || drawn ? null : <Pressure level={pressure} />}
+        {drawn && board.segments.length > 1 ? null : <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>}
       </div>
       {board.kind === "decision" ? (
         <div role="group" aria-label={fillCopy("play.sheet.aria")} className="grid grid-cols-4 gap-1.5">
@@ -133,16 +136,16 @@ export function Dock({ board, setup, counts, title, read, pressure, hot, disable
       ) : null}
       {board.segments.map((s) => <Segments key={s.label} {...s} disabled={disabled} onPatch={onSetup} />)}
       {board.choices.length === 0 ? <p className="m-0">{fillCopy("bench.none")}</p> : (
-        <div className="grid grid-cols-6 gap-1.5 side:grid-cols-1 side:gap-2">
+        <div className={cx("gap-1.5 side:gap-2", drawn ? "grid grid-cols-[minmax(0,1fr)_auto_auto]" : "grid grid-cols-6 side:grid-cols-1")}>
           {board.choices.map((c, i) => (
-            <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
+            <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={drawn ? "own" : shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
           ))}
-        </div>
-      )}
-      {board.drawn === undefined ? null : (
-        <div className="flex gap-1.5">
-          <button type="button" data-undo disabled={disabled} onClick={() => onSetup({ lines: setup.lines.slice(0, -1) })} className={cx("pick", FOCUS_RING)}>{fillCopy("bench.drawn.undo")}</button>
-          <button type="button" data-clear disabled={disabled} onClick={() => onSetup({ lines: [], next: null })} className={cx("pick", FOCUS_RING)}>{fillCopy("bench.drawn.clear")}</button>
+          {drawn ? (
+            <>
+              <button type="button" data-undo disabled={disabled} onClick={() => onSetup({ lines: setup.lines.slice(0, -1) })} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.undo")}</button>
+              <button type="button" data-clear disabled={disabled} onClick={() => onSetup({ lines: [], next: null })} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.clear")}</button>
+            </>
+          ) : null}
         </div>
       )}
       <p className="m-0 text-[13px] leading-tight text-steel">{board.meaning}</p>

@@ -294,7 +294,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
       if (s !== null && !kept) setSetup((was) => ({ ...was, lines: s.before }));
     },
   };
-  const drawn = board?.drawn?.play ?? null;
+  const drawn = board?.drawn ?? null;
   useEffect(() => { player.current?.draw(drawn); }, [drawn]);
 
   // ---- calling
@@ -363,7 +363,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const carrier = carrierOf(shown);
   const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
     : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
-  const read = board?.drawn?.read ?? (setup.mode === "skate" && board?.kind === "decision" ? fillCopy("bench.read.draw") : null)
+  const read = (board?.drawn === undefined ? null : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? fillCopy("bench.read.draw") : null)
     ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
 
   return (
