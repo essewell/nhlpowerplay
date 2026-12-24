@@ -11,9 +11,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
-import { spotName, t } from "../../lib/copy.ts";
+import { hasCopy, spotName, t } from "../../lib/copy.ts";
 import { matchupLine, periodWords, situationHeadline } from "../../lib/home-logic.ts";
-import { benchRead, boardFor, FRESH_SETUP, freshSetup, modeCounts, MODES4, type Choice, type Setup } from "../../lib/play/choices.ts";
+import { benchRead, boardFor, FRESH_SETUP, freshSetup, modeCounts, MODES4, pressureOf, shotRead, type Choice, type Setup } from "../../lib/play/choices.ts";
+import { grabAt, withLine, type Grab } from "../../lib/play/draw.ts";
 import { lastCallIndex, narrate, type Narration } from "../../lib/play/narrate.ts";
 import { carrierOf, playerLabel } from "../../lib/play/options.ts";
 import { formatClock, periodClockLeftS, ppRemainingS } from "../../lib/play/scoreboard.ts";
@@ -22,7 +23,7 @@ import { betterCall, callWords, ptsText, resultsHref } from "../../lib/results-l
 import type { RunControlsEx } from "../../lib/run/controller.ts";
 import { useRun } from "../../lib/run/use-run.ts";
 import { sound } from "../../lib/sound/index.ts";
-import { makeView, type Viewport } from "../../lib/stage/camera.ts";
+import { makeView, project, unproject, type Viewport } from "../../lib/stage/camera.ts";
 import { choreograph, stationFor, stillScene, type ChoreoOpts } from "../../lib/stage/choreo.ts";
 import { kitsFor, type Coat } from "../../lib/stage/kits.ts";
 import { GOALIE_X, layoutOf } from "../../lib/stage/layout.ts";
@@ -36,7 +37,11 @@ import { GradeMark } from "../ui/GradeMark.tsx";
 import { RinkCanvas } from "../ui/RinkCanvas.tsx";
 import { Dock } from "./Dock.tsx";
 import { choiceAt, IceTags } from "./IceTags.tsx";
-import { Stage } from "./Stage.tsx";
+import { Stage, type Pen } from "./Stage.tsx";
+import type { MoveLine } from "@powerplay/engine/sim-types.ts";
+import type { Vec2 } from "@powerplay/engine/likelihood.ts";
+import { killStyleOf } from "@powerplay/engine/tempo.ts";
+import { GOAL } from "../../lib/stage/net-art.ts";
 
 const GLIDE_MS = 380;
 /** Seconds left on the power play from which the building gets nervous. */
@@ -55,6 +60,7 @@ const numbersOf = (s: RunSnapshot): ChoreoOpts => ({
   numberOf: (id) => String(s.scenario.players[id]?.number ?? ""),
   gloveRight: s.input.pk.goalie.catchesLeft,
   kits: kitsFor(s.scenario),
+  kill: killStyleOf(s.input),
 });
 const restingStation = (s: RunSnapshot): Station => {
   const l = layoutOf(s.state);
@@ -208,7 +214,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     const p = player.current;
     if (call === undefined || p === null) { settle(snapshot); return; }
     const from = lastCallIndex(snapshot.state.log);
-    const ctx = { players: snapshot.scenario.players, teams: snapshot.scenario.teams, spotName: (s: string) => t(`spot.${s}` as "spot.slot"), carrierId: snapshot.state.carrier.kind === "pp" ? snapshot.state.carrier.id : null };
+    const ctx = { players: snapshot.scenario.players, teams: snapshot.scenario.teams, spotName: (s: string) => { const key = `place.${s}`; return hasCopy(key) ? t(key) : ""; }, carrierId: snapshot.state.carrier.kind === "pp" ? snapshot.state.carrier.id : null };
     const review = snapshot.review;
     const better = review === null ? null : betterCall(review);
     const plain = { players: snapshot.scenario.players, goalie: snapshot.input.pk.goalie, detail: true };
@@ -264,6 +270,33 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     player.current?.hold(stillScene(s.state, numbersOf(s), 1, taker), restingStation(s), null, 1);
   }, [taker, playing]);
 
+  // ---- drawing a play: only on the skate board, with the table standing still
+
+  const skating = waiting && !gliding && !snapshot.busy && setup.mode === "skate" && shown.state.phase.kind === "decision";
+  const stroke = useRef<{ grab: Grab; before: readonly MoveLine[]; points: Vec2[] } | null>(null);
+  const pen: Pen | null = !skating || view === null ? null : {
+    grab: (x, y) => {
+      const grab = grabAt(shown, setup.lines, view, x, y);
+      stroke.current = grab === null ? null : { grab, before: setup.lines, points: [] };
+      return grab !== null;
+    },
+    draw: (x, y) => {
+      const s = stroke.current, p = unproject(view, x, y);
+      if (s === null || p === null) return;
+      if (s.points.length === 0) sound().play("rodSlide");
+      s.points.push(p);
+      const lines = withLine(shown, s.before, s.grab, s.points);
+      setSetup((was) => ({ ...was, lines }));
+    },
+    drop: (kept) => {
+      const s = stroke.current;
+      stroke.current = null;
+      if (s !== null && !kept) setSetup((was) => ({ ...was, lines: s.before }));
+    },
+  };
+  const drawn = board?.drawn?.play ?? null;
+  useEffect(() => { player.current?.draw(drawn); }, [drawn]);
+
   // ---- calling
 
   const pick = useCallback((c: Choice): void => {
@@ -277,7 +310,11 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     if (playing) { player.current?.skip(); return; }
     if (board === null || view === null || gliding) return;
     const c = choiceAt(board.choices, view, x, y);
-    if (c !== null) pick(c);
+    if (board.drawn === undefined) { if (c !== null) pick(c); return; }
+    // With a play on the ice, a tap says what he does when he gets there: a teammate is a pass, the net is a shot.
+    const man = grabAt(shown, [], view, x, y), net = project(view, GOAL.x, 0, GOAL.h / 2);
+    if (Math.hypot(net.x - x, net.y - y) < net.s * GOAL.halfW) setSetup((s) => ({ ...s, next: { act: "shoot", to: null } }));
+    else if (man !== null && man.id !== carrierOf(shown)?.id) setSetup((s) => ({ ...s, next: { act: s.next?.act === "one_timer" ? "one_timer" : "pass", to: man.id } }));
   };
 
   useEffect(() => {
@@ -326,12 +363,14 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const carrier = carrierOf(shown);
   const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
     : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
+  const read = board?.drawn?.read ?? (setup.mode === "skate" && board?.kind === "decision" ? fillCopy("bench.read.draw") : null)
+    ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
 
   return (
     <main className={FRAME} onPointerDown={() => sound().unlock()}>
       <h1 className="sr-only">{situationHeadline(shown.scenario)}</h1>
       <Scoreboard at={boardAt} pp={ppAt} ppRef={ppClock} periodRef={periodClock} />
-      <Stage onReady={onReady} hooks={hooks} onTap={onTap} className={cx("min-h-0", playing && "cursor-pointer")}>
+      <Stage onReady={onReady} hooks={hooks} onTap={onTap} pen={pen} className={cx("min-h-0", playing && "cursor-pointer")}>
         {board !== null && view !== null && !gliding && !snapshot.busy ? (
           <IceTags choices={board.choices} view={view} hot={hot} disabled={false} onPick={pick} onHot={setHot} />
         ) : null}
@@ -349,13 +388,13 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
         {intro ? <Intro snapshot={shown} onStart={start} />
           : ended ? <Ending snapshot={shown} outcome={outcome} mode={mode} />
             : board !== null ? (
-              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed ? t("pause.resume.banner") : benchRead(shown)} hot={hot} disabled={snapshot.busy}
+              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed ? t("pause.resume.banner") : read} pressure={pressureOf(shown)} hot={hot} disabled={snapshot.busy}
                 onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }}>
                 <Made calls={made} />
               </Dock>
             ) : outcome !== null ? <Report outcome={outcome} onSkip={() => player.current?.skip()} /> : null}
       </section>
-      <div className="sr-only" role="status" aria-live="polite">{spoken(outcome, board !== null ? `${title}. ${benchRead(shown)}` : "")}</div>
+      <div className="sr-only" role="status" aria-live="polite">{spoken(outcome, board !== null ? `${title}. ${pressureOf(shown) === null ? "" : `${fillCopy(`bench.build.${pressureOf(shown) as 0 | 1 | 2 | 3}`)} `}${benchRead(shown)}` : "")}</div>
     </main>
   );
 }

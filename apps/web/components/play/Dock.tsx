@@ -77,12 +77,28 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
   );
 }
 
-export function Dock({ board, setup, counts, title, read, hot, disabled, onPick, onHot, onSetup, children }: {
+/** The most the kill can come apart. */
+const PRESSURE_STEPS = [1, 2, 3] as const;
+/** How far the kill has come apart: three lamps and a word for it. */
+function Pressure({ level }: { level: number }) {
+  const n = Math.min(PRESSURE_STEPS.length, Math.max(0, level)) as 0 | 1 | 2 | 3;
+  return (
+    <p className="m-0 flex items-center gap-2 text-[15px] font-semibold leading-snug" data-pressure={n}>
+      <span className="flex gap-1" aria-hidden="true">
+        {PRESSURE_STEPS.map((k) => <span key={k} className={cx("size-3 rounded-full border-2 border-ink", k <= n ? "bg-kick" : "bg-room-deep")} />)}
+      </span>
+      {fillCopy(`bench.build.${n}`)}
+    </p>
+  );
+}
+
+export function Dock({ board, setup, counts, title, read, pressure, hot, disabled, onPick, onHot, onSetup, children }: {
   board: Board;
   setup: Setup;
   counts: Record<Mode4, number>;
   title: string;
   read: string;
+  pressure: number | null;
   hot: string | null;
   disabled: boolean;
   onPick: (c: Choice) => void;
@@ -95,6 +111,7 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
     <div className="flex flex-col gap-2.5 lg:h-full">
       <div className="flex flex-col gap-0.5">
         <h2 className="type-wide m-0 text-[20px] leading-tight lg:text-[23px]">{title}</h2>
+        {pressure === null ? null : <Pressure level={pressure} />}
         <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>
       </div>
       {board.kind === "decision" ? (
@@ -120,6 +137,12 @@ export function Dock({ board, setup, counts, title, read, hot, disabled, onPick,
           {board.choices.map((c, i) => (
             <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
           ))}
+        </div>
+      )}
+      {board.drawn === undefined ? null : (
+        <div className="flex gap-1.5">
+          <button type="button" data-undo disabled={disabled} onClick={() => onSetup({ lines: setup.lines.slice(0, -1) })} className={cx("pick", FOCUS_RING)}>{fillCopy("bench.drawn.undo")}</button>
+          <button type="button" data-clear disabled={disabled} onClick={() => onSetup({ lines: [], next: null })} className={cx("pick", FOCUS_RING)}>{fillCopy("bench.drawn.clear")}</button>
         </div>
       )}
       <p className="m-0 text-[13px] leading-tight text-steel">{board.meaning}</p>

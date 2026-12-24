@@ -154,9 +154,13 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
         if (e.kind === "draw:shot") shooterId = num(d["shooterId"]) ?? shooterId;
         break;
       case "draw:pass": {
-        if (!hit) break; // the intercept / loose draw that follows says how it failed
+        const rim = d["rim"] === true;
+        if (!hit) {
+          if (rim) say("narrate.rim.loose", "bad");
+          break; // the intercept / loose draw that follows says how it failed
+        }
         const name = nameOf(num(d["to"]));
-        if (name !== null) say(d["setPlay"] === true ? "narrate.pass.ok.set" : "narrate.pass.ok", "good", { name });
+        if (name !== null) say(rim ? "narrate.rim.ok" : d["setPlay"] === true ? "narrate.pass.ok.set" : "narrate.pass.ok", "good", { name });
         else say("narrate.unknown", "neutral");
         break;
       }
@@ -169,8 +173,10 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
           say("narrate.skate.stopped", "bad");
           break;
         }
-        const spot = ctx.spotName(str(d["to"]) ?? "");
-        if (holder !== null) say("narrate.skate.ok", "good", { name: holder, spot });
+        // Not the man who has it now: a drawn play can go on to a pass.
+        const spot = ctx.spotName(str(d["to"]) ?? ""), skater = nameOf(num(d["skaterId"])) ?? holder;
+        if (d["held"] === true && skater !== null) say("narrate.skate.held", "good", { name: skater });
+        else if (skater !== null) say("narrate.skate.ok", "good", { name: skater, spot });
         else say("narrate.skate.ok.noName", "good", { spot });
         break;
       }

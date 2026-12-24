@@ -3,8 +3,8 @@
  * Everything shown is derived from the finished run, the scenario's real outcome or the GradeReport;
  * nothing is typed in. Tested in results-logic.test.ts.
  */
-import type { SpotName } from "@powerplay/engine/constants.ts";
-import { zoneFor } from "@powerplay/engine/likelihood.ts";
+import { OZ_SPOTS, type SpotName } from "@powerplay/engine/constants.ts";
+import { dist, zoneFor, type Vec2 } from "@powerplay/engine/likelihood.ts";
 import type { Result } from "@powerplay/engine/result.ts";
 import type { Call, Clock, EndDetail, EndReason, RunEvent } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, GradeReport, GradeWord, Mode, RunSnapshot, ScenarioView } from "./contracts.ts";
@@ -211,16 +211,30 @@ export interface CallContext {
 }
 
 const place = (spot: SpotName): string => t(`place.${spot}`);
+/** The named spot nearest a point on the ice. O(spots). */
+const nearestSpot = (p: Vec2): SpotName =>
+  (Object.keys(OZ_SPOTS) as SpotName[]).reduce((a, b) => (dist(OZ_SPOTS[b], p) < dist(OZ_SPOTS[a], p) ? b : a));
 
 /** A call the way you would say it on the bench: "Pass to Hedman", "Slap shot, high glove". O(1). */
 export function callWords(call: Call, ctx: CallContext): string {
   switch (call.type) {
     case "pass": {
       const name = lastNameOf(ctx, call.to);
+      if (call.rim === true && name !== null) return t("call.rim", { name });
       return name === null ? t("call.pass.unknown") : t("call.pass", { name });
     }
     case "skate":
       return t("call.skate", { place: place(call.to) });
+    case "move": {
+      const lead = call.lines[0], end = lead?.path[lead.path.length - 1];
+      const name = lead === undefined ? null : lastNameOf(ctx, lead.id);
+      const move = end === undefined || name === null ? t("pause.tab.skate") : t("call.move", { name, place: place(nearestSpot({ x: end[0], y: end[1] })) });
+      const all = call.lines.length > 1 ? t("call.move.more", { move, n: call.lines.length - 1 }) : move;
+      const { then } = call;
+      if (then === undefined) return all;
+      const to = then.type === "shoot" ? null : lastNameOf(ctx, then.to);
+      return t("call.move.then", { move: all, then: to === null ? t("call.then.shoot") : t(then.type === "pass" ? "call.then.pass" : "call.then.oneTimer", { name: to }) });
+    }
     case "shoot":
       return t("call.shoot", { shot: t(`call.shot.${call.option}`), target: t(`call.target.${zoneFor(call.corner, ctx.goalie)}`) });
     case "set_play":

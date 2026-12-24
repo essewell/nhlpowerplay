@@ -28,7 +28,7 @@ export const STORAGE_KEYS = {
   history: "powerplay.v1.daily.history",
 } as const;
 
-export const RUN_VERSION = 3;
+export const RUN_VERSION = 4;
 
 export interface StoredRun {
   v: typeof RUN_VERSION;
@@ -49,7 +49,7 @@ export interface QueueState { v: 1; seed: number; served: number }
 const MAX_UINT32 = 0xffff_ffff;
 const SCENARIO_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const CALL_TYPES: ReadonlySet<string> = new Set([
-  "pass", "skate", "shoot", "set_play", "faceoff", "zone_entry", "breakout",
+  "pass", "skate", "move", "shoot", "set_play", "faceoff", "zone_entry", "breakout",
 ]);
 /** Upper bound on scenarios served from one queue seed; beyond this the value is treated as corrupt. */
 const MAX_SERVED = 1_000_000;

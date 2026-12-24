@@ -10,10 +10,11 @@ import { MAX_CALLS_PER_RUN } from "@powerplay/engine/constants.ts";
 import { fnv1a, mulberry32 } from "@powerplay/engine/modes.ts";
 import { ALL_FIXTURES } from "@powerplay/engine/sim-fixtures.ts";
 import { autoPlay, initRun, type Policy } from "@powerplay/engine/sim.ts";
+import { drawnPlay } from "../testing/pauses.ts";
 import { RUN_VERSION } from "./persistence.ts";
 
 const SEEDS = 12;
-const LOCK = { version: 3, fingerprint: 4001259140 };
+const LOCK = { version: 4, fingerprint: 3921168653 };
 
 test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
   const ends: unknown[] = [];
@@ -21,7 +22,9 @@ test("the engine replays saved runs the same way, or RUN_VERSION was raised", ()
     for (let seed = 1; seed <= SEEDS; seed++) {
       const input = make({ seed });
       const rng = mulberry32(fnv1a(`${name}:${seed}`));
-      const pick: Policy = (options) => {
+      const pick: Policy = (options, state) => {
+        const drawn = state.callCount % 3 === 1 ? drawnPlay(state, input, rng) : null;
+        if (drawn !== null) return drawn;
         const option = options[Math.floor(rng() * options.length)];
         assert.ok(option);
         return option.call;

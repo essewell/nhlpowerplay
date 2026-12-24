@@ -7,15 +7,20 @@
  * for K moves per man. Continuity (nobody teleports, the last frame is exactly the next pause) is tested in
  * choreo.test.ts over fuzzed runs.
  */
-import { FACEOFF_DOTS, OZ_SPOTS, type SpotName } from "@powerplay/engine/constants.ts";
+import { FACEOFF_DOTS, OZ_SPOTS, type KillStyle, type SpotName } from "@powerplay/engine/constants.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
-import type { RunEvent, RunState } from "@powerplay/engine/sim-types.ts";
+import { rimPath, roundNet } from "@powerplay/engine/path.ts";
+import { afterPlay, readLines } from "@powerplay/engine/sim.ts";
+import type { RunEvent, RunState, Then } from "@powerplay/engine/sim-types.ts";
+import { playMove } from "@powerplay/engine/tempo.ts";
 import type { Cue as CueId, PlayOptions as PlayOpts } from "../sound/index.ts";
+import { cornerAt } from "./corners.ts";
+import { cutWay, nearestAlong, paintedPlay, wayLength, waysOf } from "./drawn.ts";
 import type { TinMan } from "./figure-art.ts";
 import type { Kits } from "./kits.ts";
 import { bladeAt, bladeLeft, GOALIE_X, layoutOf, spotFeet, type Layout } from "./layout.ts";
 import { GOAL } from "./net-art.ts";
-import type { Scene, SceneMan } from "./scene.ts";
+import type { DrawnPlay, Scene, SceneMan } from "./scene.ts";
 import type { Station } from "./stations.ts";
 import { Track, type Ease } from "./track.ts";
 
@@ -41,7 +46,7 @@ type LightKey = "lamp" | "house" | "cheer" | "bulge" | "by" | "bz" | "hush";
 
 /** Screen milliseconds. Tuned by eye on the running game. */
 const MS = {
-  PASS_MIN: 230, PASS_PER_FT: 6.2, SKATE_MIN: 340, SKATE_PER_FT: 15, SETTLE: 460, SETTLE_PER_FT: 8.5, REACT: 90,
+  PASS_MIN: 230, PASS_PER_FT: 6.2, RIM_MIN: 420, RIM_PER_FT: 5.6, SKATE_MIN: 340, SKATE_PER_FT: 15, SETTLE: 460, SETTLE_PER_FT: 8.5, REACT: 90,
   LOOSE: 520, PK_HOLD: 300, CLEAR: 780, REGROUP: 900, ENTRY: 900, DRAW: 260, DIVE: 380, HOLD: 420,
   GOAL_PARTY: 2100, AGAINST: 1500, BUZZER: 900, SHOT_PER_FT: 4.4, SHOT_MIN: 250,
 } as const;
@@ -70,29 +75,22 @@ const at = (e: RunEvent): Vec2 | null => { const x = num(e, "x"), y = num(e, "y"
 /** Sound pans with the ice: attackers' left is the left speaker. */
 const pan = (p: Vec2): PlayOpts => ({ pan: Math.max(-0.8, Math.min(0.8, -p.y / 48)) });
 
-export interface ChoreoOpts {
+/** What it takes to draw the table standing still. */
+export interface StillOpts {
   /** Jersey number (or initial) printed on each of your men. */
   numberOf: (id: number) => string;
   gloveRight: boolean;
   kits: Kits;
+}
+export interface ChoreoOpts extends StillOpts {
+  /** How this kill defends: they are drawn where the engine puts them while he skates. */
+  kill: KillStyle;
   /** The camera is already behind the shooter (he was picking a target). */
   aiming?: boolean;
 }
 
-/** Where a shot at a corner crosses the goal line (ft). Left = shooter's left = +y. */
-export function cornerAt(corner: string): { y: number; z: number } {
-  const y = GOAL.halfW - 1, hi = GOAL.h - 1, lo = 0.9;
-  switch (corner) {
-    case "top_left": return { y, z: hi };
-    case "top_right": return { y: -y, z: hi };
-    case "bottom_left": return { y, z: lo };
-    case "bottom_right": return { y: -y, z: lo };
-    default: return { y: 0, z: lo };
-  }
-}
-
 /** A still table for a state: the pause picture, and the first and last frame of every timeline. */
-export function stillScene(s: StageState, o: ChoreoOpts, hush = 0, taker?: number): Scene {
+export function stillScene(s: StageState, o: StillOpts, hush = 0, taker?: number): Scene {
   return new Director(layoutOf(s, taker), o, hush).timeline(0, null).sample(0);
 }
 
@@ -105,12 +103,14 @@ class Director {
   private readonly puck: Track<PuckKey>;
   private readonly light: Track<LightKey>;
   private readonly spot: Track<"x" | "y">;
+  /** A drawn play stays on the ice until everybody is where it sent him. */
+  play: { lines: DrawnPlay; until: number } | null = null;
   readonly camera: CameraMove[] = [];
   readonly cues: TimedCue[] = [];
-  private readonly o: ChoreoOpts;
+  private readonly o: StillOpts;
   carrier: number | null;
 
-  constructor(start: Layout, o: ChoreoOpts, hush: number) {
+  constructor(start: Layout, o: StillOpts, hush: number) {
     this.o = o;
     this.carrier = start.carrier;
     for (const [id, p] of start.men) this.men.set(id, new Track({ ...p, z: 0, turn: lookYou(p, start.puck), lean: 0, swing: 0 }));
@@ -145,6 +145,13 @@ class Director {
   spotTo(t0: number, t1: number, p: Vec2): void { this.spot.move(t0, t1, p, "inOut"); }
   cue(t: number, cue: CueId, opts?: PlayOpts): void { this.cues.push(opts === undefined ? { t, cue } : { t, cue, opts }); }
   cam(t: number, ms: number, to: Station): void { this.camera.push({ t, ms, to }); }
+  /** One thing along a way at a steady speed over `ms`. O(P). */
+  along(way: readonly Vec2[], t0: number, ms: number, step: (t0: number, t1: number, p: Vec2) => void): void {
+    const total = wayLength(way);
+    if (total === 0) return;
+    let done = 0;
+    way.slice(1).forEach((p, i) => { const from = done; done += dist(way[i] ?? p, p); step(t0 + (ms * from) / total, t0 + (ms * done) / total, p); });
+  }
   allMen(): number[] { return [...this.men.keys()]; }
   killCount(): number { return this.kill.length; }
 
@@ -199,7 +206,7 @@ class Director {
   }
 
   timeline(duration: number, replay: Timeline["replay"], result = duration): Timeline {
-    const { men, leaving, kill, goalie, puck, light, spot, o } = this;
+    const { men, leaving, kill, goalie, puck, light, spot, o, play } = this;
     return {
       duration, result, replay, camera: this.camera, cues: this.cues,
       sample: (t) => {
@@ -225,6 +232,7 @@ class Director {
           puck: p.on < 0.5 ? null : moving ? { x: p.x, y: p.y, z: p.z, trail } : { x: p.x, y: p.y, z: p.z },
           lamp: l.lamp, house: l.house, cheer: l.cheer, cheerPhase: T / 1000,
           bulge: { amount: l.bulge, y: l.by, z: l.bz }, hush: l.hush, spot: { x: sp.x, y: sp.y },
+          ...(play !== null && T < play.until ? { play: play.lines } : {}),
         };
       },
     };
@@ -232,7 +240,7 @@ class Director {
 }
 
 /** Build the timeline for the events of one call. `events[0]` is the "call" event. */
-export function choreograph(prev: StageState, next: StageState, events: readonly RunEvent[], o: ChoreoOpts): Timeline {
+export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: StageState, events: readonly RunEvent[], o: ChoreoOpts): Timeline {
   const call = events[0];
   const kind = call === undefined ? "" : (str(call, "type") ?? "");
   const taker = call === undefined ? null : num(call, "takerId");
@@ -253,19 +261,20 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
 
   const kick = (id: number, ms: number): void => { d.man(id, t, t + ms * 0.5, { swing: 0.5 }, "out"); d.man(id, t + ms * 0.5, t + ms, { swing: 0 }, "inOut"); };
   const passTo = (to: Vec2, missed: boolean): number => {
-    const from = d.puckAt(t);
-    const ms = MS.PASS_MIN + dist(from, to) * MS.PASS_PER_FT;
+    const from = d.puckAt(t), way = [from, ...roundNet(from, to), to];
+    const ms = MS.PASS_MIN + wayLength(way) * MS.PASS_PER_FT;
     if (d.carrier !== null) kick(d.carrier, 240);
     d.cue(t, "pass", pan(from));
-    d.puckTo(t, t + ms, { ...to, z: 0 }, "linear", missed ? 0 : 0.02);
+    if (way.length > 2) d.along(way, t, ms, (t0, t1, p) => d.puckTo(t0, t1, { ...p, z: 0 }));
+    else d.puckTo(t, t + ms, { ...to, z: 0 }, "linear", missed ? 0 : 0.02);
     d.spotTo(t, t + ms, to);
     return ms;
   };
   /** The kill and goalie chase the puck to their next places while it is still moving: late, never early. */
-  const chase = (ms: number): void => {
-    if (!inZone) return;
-    goalTo.kill.forEach((p, i) => d.killer(i, t + MS.REACT, t + ms + 220, { ...p, turn: lookKill(p, goalTo.puck), lean: (p.y - (d.killAt(i, t)?.y ?? p.y)) * -0.012 }, "inOut"));
-    d.keeper(t + MS.REACT, t + ms + 260, { y: goalTo.goalie.y, drop: goalTo.goalie.late * 0.35, reach: 0 }, "inOut");
+  const chase = (ms: number, to: Layout | null = inZone ? goalTo : null): void => {
+    if (to === null) return;
+    to.kill.forEach((p, i) => d.killer(i, t + MS.REACT, t + ms + 220, { ...p, turn: lookKill(p, to.puck), lean: (p.y - (d.killAt(i, t)?.y ?? p.y)) * -0.012 }, "inOut"));
+    d.keeper(t + MS.REACT, t + ms + 260, { y: to.goalie.y, drop: to.goalie.late * 0.35, reach: 0 }, "inOut");
   };
   const shoot = (id: number, opt: string, net: { y: number; z: number }): void => {
     const p = d.manAt(id, t);
@@ -319,9 +328,20 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
       case "draw:pass": {
         const toId = num(e, "to");
         const target = toId === null ? null : (inZone ? goalTo.men.get(toId) : undefined) ?? (toId === null ? null : d.manAt(toId, t));
-        if (hit && toId !== null && target !== null) {
+        if (e.detail?.["rim"] === true && target !== null) {
+          // Round the boards and behind the net, and onto his stick if he gets there first.
+          const from = d.puckAt(t), stop = hit ? bladeAt(target) : (at(e) ?? target), way = [from, ...rimPath(from, stop), stop];
+          const ms = MS.RIM_MIN + wayLength(way) * MS.RIM_PER_FT;
+          if (d.carrier !== null) kick(d.carrier, 240);
+          d.cue(t, "pass", pan(from)); d.cue(t + ms * 0.2, "boards", { ...pan(from), gain: 0.45 }); d.cue(t + ms * 0.8, "boards", { ...pan(stop), gain: 0.45 });
+          d.along(way, t, ms, (t0, t1, p) => d.puckTo(t0, t1, { ...p, z: 0 }));
+          d.spotTo(t, t + ms, target);
+          if (hit) { chase(ms); d.cue(t + ms, "receive", pan(stop)); d.carrier = toId; }
+          t += ms;
+          result ??= t;
+        } else if (hit && toId !== null && target !== null) {
           const blade = bladeAt(target);
-          if (kind === "set_play") {
+          if (e.detail?.["setPlay"] === true) {
             // He is moving into the shot: slide him to the spot the play is drawn up for.
             const spot = str(e, "spot");
             const at2 = spot === null ? target : layoutSpot(spot, target);
@@ -359,18 +379,32 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
       case "draw:skate": {
         const id = d.carrier;
         if (id === null) break;
-        const from = d.manAt(id, t);
-        const to = hit ? (goalTo.men.get(id) ?? from) : (at(e) ?? from);
-        const ms = MS.SKATE_MIN + dist(from, to) * MS.SKATE_PER_FT;
-        d.man(id, t, t + ms, { ...to, turn: lookYou(from, to), lean: Math.max(-0.2, Math.min(0.2, (from.y - to.y) * 0.01)) }, "inOut");
-        d.puckTo(t, t + ms, { ...bladeAt(to), z: 0 }, "inOut");
-        d.spotTo(t, t + ms, to);
-        d.cue(t, "skate", pan(from)); d.cue(t + ms * 0.5, "skate", pan(to));
-        if (hit) chase(ms);
+        const from = d.manAt(id, t), spot = str(e, "to") ?? "", to = Object.hasOwn(OZ_SPOTS, spot) ? OZ_SPOTS[spot as SpotName] : from;
+        const text = call === undefined ? null : str(call, "lines");
+        const lines = text === null ? [{ id, path: [[to.x, to.y] as const] }] : readLines(text), then = call === undefined ? null : thenOf(call);
+        // Only the odds need to know who he is, and they were drawn already.
+        const play = playMove(prev.ppSpots, { ...ANYBODY, id, pos: prev.puck }, lines, prev.pkPos, o.kill, prev.arrival);
+        if (!play.ok) break;
+        const ways = waysOf(start.men, prev.ppSpots, play.value, lines, id), mine = ways.get(id) ?? [from];
+        const far = Math.max(...[...ways.values()].map(wayLength)), lost = hit ? null : (at(e) ?? from);
+        const share = lost === null || wayLength(mine) === 0 ? 1 : nearestAlong(mine, lost) / wayLength(mine);
+        const ms = (MS.SKATE_MIN + far * MS.SKATE_PER_FT) * Math.max(0.2, share);
+        for (const [who, whole] of ways) {
+          const way = cutWay(whole, wayLength(whole) * share), end = way[way.length - 1] ?? from, home = way[0] ?? from;
+          const pose = { turn: lookYou(home, end), lean: Math.max(-0.2, Math.min(0.2, (home.y - end.y) * 0.01)) };
+          d.along(way, t, ms, (t0, t1, p) => {
+            d.man(who, t0, t1, { ...p, ...pose }, "linear");
+            if (who === id) { d.puckTo(t0, t1, { ...bladeAt(p), z: 0 }); d.spotTo(t0, t1, p); }
+          });
+          d.man(who, t + ms, t + ms + 160, { lean: 0 });
+        }
+        if (text !== null) d.play = { lines: paintedPlay(start.men, ways, id, then), until: t + ms };
+        d.cue(t, "skate", pan(from)); d.cue(t + ms * 0.5, "skate", pan(mine[mine.length - 1] ?? from));
+        const after = afterPlay(prev as RunState, play.value, id, o.kill, then?.type === "shoot");
+        chase(ms, after.ok ? layoutOf(after.value) : undefined);
         t += ms;
-        d.man(id, t, t + 160, { lean: 0 });
-        result ??= t;
-        if (!hit) killTakes(num(e, "pkIndex") ?? -1, to);
+        result ??= then === null || !hit ? t : null;
+        if (lost !== null) killTakes(num(e, "pkIndex") ?? -1, lost);
         break;
       }
       case "draw:block": {
@@ -580,6 +614,17 @@ export function choreograph(prev: StageState, next: StageState, events: readonly
   return d.timeline(t + 30, replay, Math.min(result ?? t, t));
 }
 
+const ANYBODY = { name: "", playmakingMult: 1, finishingMult: 1, puckControlMult: 1, accuracy: 1, shootsLeft: true } as const;
+/** The preset action of a logged drawn play. */
+function thenOf(call: RunEvent): Then | null {
+  const to = num(call, "to") ?? -1, corner = (str(call, "corner") ?? "five_hole") as Extract<Then, { type: "shoot" }>["corner"];
+  switch (str(call, "then")) {
+    case "pass": return { type: "pass", to };
+    case "one_timer": return { type: "one_timer", to, corner };
+    case "shoot": return { type: "shoot", option: (str(call, "option") ?? "wrist") as Extract<Then, { type: "shoot" }>["option"], corner };
+    default: return null;
+  }
+}
 const midpoint = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const layoutSpot = (spot: string, fallback: Vec2): Vec2 => (Object.hasOwn(OZ_SPOTS, spot) ? spotFeet(spot as SpotName) : fallback);
 

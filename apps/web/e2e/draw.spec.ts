@@ -1,0 +1,75 @@
+/** Drawing a play on the ice: by thumb on a phone and by mouse on a desktop, with everybody moving and something to do at the end. */
+import { expect, test } from "@playwright/test";
+import { fillCopy } from "../lib/play/strings.ts";
+import { calls, dock, drawByThumb, drawnKey, inside, landed, menOnPage, mode, rink, RUN_TIMEOUT_MS, savedRun, toDecision } from "./bench.ts";
+
+test.beforeEach(() => { test.setTimeout(RUN_TIMEOUT_MS); });
+
+test("by thumb: two men drawn, a pass at the end, and it runs; the page never scrolls and drawing is never a call", async ({ page }) => {
+  const n = await toDecision(page);
+  await mode(page, "skate").tap();
+  await expect(dock(page).getByText(fillCopy("bench.read.draw"))).toBeVisible();
+  const [carrier, mate] = await menOnPage(page);
+  if (carrier === undefined || mate === undefined) throw new Error("nobody on the ice");
+  await drawByThumb(page, carrier, await inside(page, carrier));
+  await expect(drawnKey(page)).toBeVisible();
+  await expect(calls(page), "one play to run").toHaveCount(1);
+  await drawByThumb(page, mate, await inside(page, mate, 0.4));
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
+  expect((await savedRun(page, "daily"))?.calls).toHaveLength(n);
+
+  await dock(page).locator('[data-pick="pass"]').tap();
+  const to = dock(page).getByRole("radiogroup", { name: fillCopy("bench.then.to"), exact: true });
+  await to.getByRole("radio").last().tap();
+  const picked = await to.getByRole("radio", { checked: true }).getAttribute("data-pick");
+  await drawnKey(page).tap();
+  await landed(page, "daily", n + 1);
+  const call = (await savedRun(page, "daily"))?.calls[n];
+  expect(call).toMatchObject({ type: "move", then: { type: "pass", to: Number(picked) } });
+  expect(call?.type === "move" ? call.lines.map((l) => l.id) : []).toEqual([carrier.id, mate.id]);
+});
+
+test("with a play on the ice a tap on a teammate presets a pass to him, and a plain tap on a spot still skates there", async ({ page }) => {
+  const n = await toDecision(page);
+  await mode(page, "skate").tap();
+  const [carrier, , mate] = await menOnPage(page);
+  if (carrier === undefined || mate === undefined) throw new Error("nobody on the ice");
+  await drawByThumb(page, carrier, await inside(page, carrier, 0.3));
+  await expect(drawnKey(page)).toBeVisible();
+  await page.touchscreen.tap(mate.x, mate.y - 12);
+  await expect(dock(page).locator('[data-pick="pass"]')).toHaveAttribute("aria-checked", "true");
+  await expect(dock(page).locator(`[data-pick="${mate.id}"]`)).toHaveAttribute("aria-checked", "true");
+  await page.locator("[data-clear]").tap();
+  await expect(drawnKey(page)).toHaveCount(0);
+  await page.locator("[data-tag]").first().tap();
+  await landed(page, "daily", n + 1);
+  expect((await savedRun(page, "daily"))?.calls[n]?.type).toBe("skate");
+});
+
+test("by mouse on a desktop: draw, undo, draw again, run it with the 1 key", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const n = await toDecision(page);
+  await page.keyboard.press("k");
+  await expect(mode(page, "skate")).toHaveAttribute("aria-pressed", "true");
+  const [carrier] = await menOnPage(page);
+  if (carrier === undefined) throw new Error("nobody on the ice");
+  const to = await inside(page, carrier, 0.4);
+  const draw = async (): Promise<void> => {
+    await page.mouse.move(carrier.x, carrier.y);
+    await page.mouse.down();
+    await page.mouse.move((carrier.x + to.x) / 2, (carrier.y + to.y) / 2, { steps: 5 });
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+  };
+  await draw();
+  await expect(drawnKey(page)).toBeVisible();
+  await page.locator("[data-undo]").click();
+  await expect(drawnKey(page)).toHaveCount(0);
+  await draw();
+  await expect(drawnKey(page)).toBeVisible();
+  expect((await savedRun(page, "daily"))?.calls).toHaveLength(n);
+  await page.keyboard.press("1");
+  await landed(page, "daily", n + 1);
+  expect((await savedRun(page, "daily"))?.calls[n]?.type).toBe("move");
+  await expect(rink(page)).toBeVisible();
+});

@@ -5,21 +5,22 @@
  * turns spots into feet and choreo's stillScene poses them, so a still always matches the live table.
  * Complexity: O(skaters! x skaters) once for a poster's line-up (skaters <= 6), O(skaters) per scene, O(segments) per call.
  */
-import { fitOf, formationSpots, pkPositions, placePp, spotPos, type PpSpot } from "@powerplay/engine/formation.ts";
+import { fitOf, formationSpots, pkPositions, placePp, posOf, type PpSpot } from "@powerplay/engine/formation.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
+import { rimPath, roundNet } from "@powerplay/engine/path.ts";
 import { entryLanding } from "@powerplay/engine/sim.ts";
 import type { Call, FaceoffDot, Phase, RunInput } from "@powerplay/engine/sim-types.ts";
 import { goalieFor, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import type { PauseStill, RunSnapshot, ScenarioView } from "../contracts.ts";
 import { DEFAULT_FORMATION } from "../play/formations.ts";
-import { makeView, project, type Camera, type View, type Viewport } from "../stage/camera.ts";
+import { makeView, project, type Camera, type Viewport } from "../stage/camera.ts";
 import { stillScene, type StageState } from "../stage/choreo.ts";
 import { kitsFor } from "../stage/kits.ts";
 import { GOALIE_X, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
 import type { Ctx } from "../stage/paint.ts";
-import { PAINT } from "../stage/paint.ts";
 import { paintAction, paintTable, type Scene } from "../stage/scene.ts";
+import { LINE_FT, paintCall, strokesThrough, type CallStroke } from "../stage/strokes.ts";
 import { GRADE_FACE } from "./grade-art.ts";
 
 /** What has to be in the picture: from the near peg to the top of the farthest thing, feet. `maxTilt` in radians. */
@@ -95,7 +96,7 @@ const squared = (s: Scene): Scene =>
  */
 export function posterScene(run: Roster | null): Scene {
   const ppSpots = lineUp(run), lead = ppSpots[0];
-  const puck = lead === undefined ? { x: 0, y: 0 } : spotPos(lead.spot);
+  const puck = lead === undefined ? { x: 0, y: 0 } : posOf(lead);
   const pk = pkPositions(puck, run?.scenario.strength.pk ?? BLANK_PK, "press");
   return squared(stillScene({
     phase: { kind: "decision" }, ppSpots, pkPos: pk.ok ? pk.value : [], puck, goalie: goalieFor(puck, null),
@@ -140,21 +141,12 @@ export function endingScene(run: RunSnapshot, ending: Ending): Scene {
 
 // ------------------------------------------------------------------------------------ calls on the ice
 
-export interface CallStroke {
-  from: Vec2;
-  to: Vec2;
-  /** A shot is drawn thicker than a pass or a stride. */
-  shot: boolean;
-  /** Someone is standing at the end: stop short of his peg. */
-  toMan?: boolean;
-}
-
 const CORNER_Y = { top_left: 3, bottom_left: 3, five_hole: 0, top_right: -3, bottom_right: -3 } as const;
 const BLUE_X = 25;
 /** layoutOf lists the taker or carrier first, then two wings, then the back men: the first back man trails a rush. */
 const BACK_MAN = 3;
 
-/** The path a call sends the puck along, in feet. Empty when the pause has nobody to start it. O(skaters). */
+/** The path a call sends the puck along, in feet, and every line of a drawn play. Empty when the pause has nobody to start it. O(skaters + corners). */
 export function callStrokes(call: Call, still: PauseStill, scene: Scene): CallStroke[] {
   const mine = scene.men.filter((m) => m.kit === "you");
   const feet = (m: Vec2 | undefined): Vec2 | null => (m === undefined ? null : { x: m.x, y: m.y });
@@ -163,15 +155,32 @@ export function callStrokes(call: Call, still: PauseStill, scene: Scene): CallSt
   switch (call.type) {
     case "pass": {
       const to = manAt(call.to);
-      return to === null ? [] : [{ from: start, to, shot: false, toMan: true }];
+      if (to === null) return [];
+      return strokesThrough(call.rim === true ? [start, ...rimPath(start, to), to] : [start, ...roundNet(start, to), to], { toMan: true });
     }
     case "skate":
       return [{ from: start, to: spotFeet(call.to), shot: false }];
+    case "move": {
+      const ends = new Map(mine.map((m) => [m.id, { x: m.x, y: m.y }]));
+      const lines = call.lines.flatMap((l) => {
+        const from = manAt(l.id), way = l.path.map(([x, y]) => ({ x, y })), end = way[way.length - 1];
+        if (from === null || end === undefined) return [];
+        ends.set(l.id, end);
+        return strokesThrough([from, ...way], { ends: true });
+      });
+      const from = ends.get(still.carrierId ?? -1) ?? start, { then } = call;
+      if (then === undefined) return lines;
+      if (then.type === "shoot") return [...lines, { from, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }];
+      const to = ends.get(then.to);
+      if (to === undefined) return lines;
+      const feed = strokesThrough([from, ...roundNet(from, to), to], { toMan: then.type === "pass" });
+      return [...lines, ...feed, ...(then.type === "pass" ? [] : [{ from: to, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }])];
+    }
     case "shoot":
       return [{ from: start, to: { x: GOAL.x, y: CORNER_Y[call.corner] }, shot: true }];
     case "set_play": {
-      const spot = still.ppSpots.find((s) => s.id === still.carrierId)?.spot;
-      const play = setPlayTarget(call.id, spot === undefined ? still.puck : spotPos(spot));
+      const holder = still.ppSpots.find((s) => s.id === still.carrierId);
+      const play = setPlayTarget(call.id, holder === undefined ? still.puck : posOf(holder));
       if (play === null) return [];
       const via = spotFeet(play.spot);
       return [{ from: start, to: via, shot: false }, { from: via, to: { x: GOAL.x, y: CORNER_Y[play.corner] }, shot: true }];
@@ -197,66 +206,8 @@ export function callStrokes(call: Call, still: PauseStill, scene: Scene): CallSt
   }
 }
 
-const PEG_CLEAR_FT = 3.4;
-/** Coming toward the camera, a stroke stops above the receiver's helmet instead of hiding behind him. */
-const HELMET_CLEAR_FT = 8;
-const LINE_FT = 1.5;
-const SHOT_LINE_FT = 2.3;
-const KEYLINE_FT = 0.55;
-const HEAD_FT = 4.2;
-const DASH_FT = 4;
-const DASH_GAP_FT = 2.6;
-
-type Quad = readonly (readonly [number, number])[];
-function fillWorld(ctx: Ctx, v: View, pts: Quad, fill: string): void {
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => {
-    const p = project(v, x, y);
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
-  });
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-/**
- * One coat of a stroke, in perspective like the rink's own lines. `grow` widens it for the keyline coat; `first` leaves
- * room for the man it starts from. O(length / dash).
- */
-function paintStroke(ctx: Ctx, v: View, s: CallStroke, coat: { grow: number; fill: string }, o: { dashed: boolean; shift: number; first: boolean; head: "none" | "with" | "only" }): void {
-  const dx = s.to.x - s.from.x, dy = s.to.y - s.from.y, len = Math.hypot(dx, dy);
-  if (len < PEG_CLEAR_FT * 2) return;
-  const { grow, fill } = coat;
-  const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
-  const at = (d: number, side: number): readonly [number, number] =>
-    [s.from.x + ux * d + nx * (side + o.shift), s.from.y + uy * d + ny * (side + o.shift)];
-  const w = (s.shot ? SHOT_LINE_FT : LINE_FT) / 2;
-  const begin = o.first ? PEG_CLEAR_FT : 0;
-  const end = s.toMan === true ? len - Math.min(len / 2, PEG_CLEAR_FT + HELMET_CLEAR_FT * Math.max(0, -ux)) : len;
-  const stop = o.head === "none" ? end : end - HEAD_FT;
-  const pieces: [number, number][] = [];
-  if (o.head !== "only" && !o.dashed) pieces.push([begin, stop]);
-  if (o.head !== "only" && o.dashed) for (let d = begin; d < stop; d += DASH_FT + DASH_GAP_FT) pieces.push([d, Math.min(stop, d + DASH_FT)]);
-  for (const [a, b] of pieces) {
-    fillWorld(ctx, v, [at(a - grow, -w - grow), at(b + grow, -w - grow), at(b + grow, w + grow), at(a - grow, w + grow)], fill);
-  }
-  if (o.head !== "none") fillWorld(ctx, v, [at(stop - grow, -w * 2.6 - grow * 1.6), at(end + grow * 1.8, 0), at(stop - grow, w * 2.6 + grow * 1.6)], fill);
-}
-
 /** Yours is solid yellow, the better one is dashed green: line style and colour both carry it. */
 export const CALL_INK = { yours: GRADE_FACE.close, best: GRADE_FACE.best } as const;
-
-/** A whole call: every keyline first, then the paint, so a bend has no seam. `headOnly` repaints just the arrowhead. */
-function paintCall(ctx: Ctx, v: View, strokes: readonly CallStroke[], color: string, dashed: boolean, shift: number, headOnly = false): void {
-  for (const coat of [{ grow: KEYLINE_FT, fill: PAINT.ink as string }, { grow: 0, fill: color }]) {
-    strokes.forEach((s, i) => {
-      const last = i === strokes.length - 1;
-      if (headOnly && !last) return;
-      paintStroke(ctx, v, s, coat, { dashed, shift, first: i === 0, head: headOnly ? "only" : last ? "with" : "none" });
-    });
-  }
-}
 
 const sameEnd = (a: readonly CallStroke[], b: readonly CallStroke[]): boolean => {
   const p = a[0], q = b[0];

@@ -40,7 +40,7 @@ export function reportFor(input: RunInput, calls: readonly Call[]): Result<Grade
   const evals: PauseEval[] = [], grades: CallGrade[] = [], reviews: CallReview[] = [];
   for (const [i, call] of calls.entries()) {
     if (state.phase.kind === "ended") return err(`call ${i} comes after the end of the run`);
-    const ev = evaluatePause(state, input);
+    const ev = evaluatePause(state, input, call);
     if (!ev.ok) return ev;
     const r = reviewCall(ev.value, state, call);
     if (!r.ok) return r;

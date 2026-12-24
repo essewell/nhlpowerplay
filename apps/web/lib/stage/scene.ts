@@ -9,6 +9,7 @@ import { PLAIN, type Kits } from "./kits.ts";
 import { drawLamp, drawNetBack, drawNetFrame, drawPuck, GOAL } from "./net-art.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
+import { paintCall, type CallStroke } from "./strokes.ts";
 
 export interface SceneMan extends TinMan { id: number }
 export interface Scene {
@@ -35,7 +36,11 @@ export interface Scene {
   aimFrom?: { x: number; y: number };
   /** Paint a yellow ring on the ice at `spot`: the man the call is for. */
   ring?: boolean;
+  /** A drawn play, painted on the ice under the men. */
+  play?: DrawnPlay;
 }
+/** The man with the puck in yellow, everybody else in white, and dashed what he does when he is there. */
+export interface DrawnPlay { puck: readonly CallStroke[]; others: readonly CallStroke[]; then: readonly CallStroke[] }
 
 /** Camera stations. `bench` is where the game is played; the others are visited. */
 export const CAMERAS = {
@@ -109,20 +114,25 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   drawLamp(ctx, view, scene.lamp);
   if (scene.hush > 0.01) paintHush(ctx, view, scene);
   if (scene.hush > 0.01 && scene.ring === true) paintRing(ctx, view, scene);
-  drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z);
-  drawNetFrame(ctx, view);
+  if (scene.play !== undefined) paintPlay(ctx, view, scene.play);
   const aim = scene.aim ?? 0, from = scene.aimFrom ?? scene.spot;
   const shown = (m: SceneMan): number => (aim <= 0 ? 1 : 1 - aim * (screens(m, from) ? 1 - SCREEN_SOLID : 1));
   const men = scene.men.filter((m) => shown(m) > 0.02);
   const paint = (m: SceneMan, f: (on: Ctx) => void): void => { const a = shown(m); if (a >= 1) f(ctx); else seeThrough(ctx, a, boxOf(view, m), f); };
   for (const m of men) paint(m, (on) => drawShadow(on, view, m.x, m.y, m.z ?? 0));
+  const net = (): void => { drawNetBack(ctx, view, scene.bulge.amount, scene.bulge.y, scene.bulge.z); drawNetFrame(ctx, view); };
   const items: { d: number; f: () => void }[] = men.map((m) => ({ d: depthOf(view, m.x, m.y), f: () => paint(m, (on) => drawMan(on, view, m, scene.kits[m.kit])) }));
+  // Everybody stands in front of the net but a man behind it, and he is seen through the twine.
+  items.push({ d: depthOf(view, GOAL.x + NET_DEEP_FT, 0), f: net });
   items.push({ d: depthOf(view, scene.goalie.x, scene.goalie.y), f: () => drawGoalie(ctx, view, scene.goalie, scene.kits.kill) });
   const me = aim > 0 ? shooterOf(scene, from) : undefined;
   const mine = me !== undefined && scene.puck !== null && onStick(scene.puck, from);
   const puck = mine ? null : scene.puck;
-  if (puck !== null) items.push({ d: depthOf(view, puck.x, puck.y) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });
+  // In the net it is on this side of the twine.
+  if (puck !== null) items.push({ d: Math.min(depthOf(view, puck.x, puck.y), Math.abs(puck.y) < GOAL.halfW && puck.x < GOAL.x + GOAL.depth ? depthOf(view, GOAL.x, puck.y) : Infinity) - 0.5, f: () => drawPuck(ctx, view, puck.x, puck.y, puck.z, puck.trail) });
   items.filter((i) => i.d > 2.5).sort((a, b) => b.d - a.d).forEach((i) => i.f());
+  // The men stand on their lines, so while one is being drawn it also shows through them.
+  if (scene.play !== undefined && scene.hush > 0.5) { ctx.save(); ctx.globalAlpha = LINES_THROUGH; paintPlay(ctx, view, scene.play); ctx.restore(); }
   if (me !== undefined) paintOwnStick(ctx, vp, me, aim, mine);
   if (scene.lamp > 0.05) {
     ctx.save();
@@ -131,6 +141,16 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
     ctx.fillRect(0, 0, vp.w, vp.h);
     ctx.restore();
   }
+}
+
+/** ft. Past this he is behind the net, not in front of it. */
+const NET_DEEP_FT = 2;
+
+const LINES_THROUGH = 0.45;
+function paintPlay(ctx: Ctx, view: View, p: DrawnPlay): void {
+  paintCall(ctx, view, p.others, PAINT.board, false, 0);
+  paintCall(ctx, view, p.then, PAINT.kick, true, 0);
+  paintCall(ctx, view, p.puck, PAINT.kick, false, 0);
 }
 
 /** Puck within this of the shooter, on the ice: still on his blade. */

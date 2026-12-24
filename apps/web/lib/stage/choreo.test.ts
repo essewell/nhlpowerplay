@@ -7,19 +7,22 @@ import test from "node:test";
 import { ALL_FIXTURES } from "@powerplay/engine/sim-fixtures.ts";
 import { mulberry32 } from "@powerplay/engine/modes.ts";
 import { applyCall, initRun, legalCalls } from "@powerplay/engine/sim.ts";
-import type { RunState } from "@powerplay/engine/sim-types.ts";
-import { choreograph, stillScene, type ChoreoOpts } from "./choreo.ts";
+import type { KillStyle } from "@powerplay/engine/constants.ts";
+import type { Call, RunState } from "@powerplay/engine/sim-types.ts";
+import { killStyleOf } from "@powerplay/engine/tempo.ts";
+import { drawnPlay } from "../testing/pauses.ts";
+import { choreograph, stillScene, type StillOpts } from "./choreo.ts";
 import { PLAIN } from "./kits.ts";
 import { cameraFor } from "./stations.ts";
 
-const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
+const OPTS: StillOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
 const STEP_MS = 8;
 const MAX_MAN_FT = 4.2;
 const MAX_PUCK_FT = 7;
 const MAX_CALLS = 40;
 const RUNS_PER_FIXTURE = 8;
 
-interface Beat { taker: number | undefined; prev: RunState; next: RunState; from: number; label: string }
+interface Beat { taker: number | undefined; prev: RunState; next: RunState; from: number; label: string; kill: KillStyle; call: Call }
 
 function* beats(): Generator<Beat> {
   for (const [name, build] of Object.entries(ALL_FIXTURES)) {
@@ -34,9 +37,11 @@ function* beats(): Generator<Beat> {
         assert.ok(legal.ok);
         const o = legal.value[Math.floor(pick() * legal.value.length)];
         assert.ok(o);
-        const r = applyCall(s, input, o.call, s.callCount);
+        // Every third touch is a play somebody drew.
+        const call = (n % 3 === 1 ? drawnPlay(s, input, pick) : null) ?? o.call;
+        const r = applyCall(s, input, call, s.callCount);
         assert.ok(r.ok, r.ok ? "" : r.error);
-        yield { taker: o.call.type === "faceoff" ? o.call.takerId : undefined, prev: s, next: r.value, from: s.log.length, label: `${name} seed ${seed} call ${n} ${JSON.stringify(o.call)}` };
+        yield { taker: call.type === "faceoff" ? call.takerId : undefined, prev: s, next: r.value, from: s.log.length, label: `${name} seed ${seed} call ${n} ${JSON.stringify(call)}`, kill: killStyleOf(input), call };
         s = r.value;
       }
     }
@@ -44,10 +49,11 @@ function* beats(): Generator<Beat> {
 }
 
 test("choreograph: continuous, starts and ends on the engine's own pauses, reasonable length", () => {
-  let goals = 0, count = 0, longest = 0;
+  let goals = 0, count = 0, longest = 0, plays = 0;
   for (const b of beats()) {
     count++;
-    const tl = choreograph(b.prev, b.next, b.next.log.slice(b.from), OPTS);
+    const tl = choreograph(b.prev, b.next, b.next.log.slice(b.from), { ...OPTS, kill: b.kill });
+    if (b.call.type === "move") plays++;
     longest = Math.max(longest, tl.duration);
     assert.ok(tl.duration > 200 && tl.duration < 9000, `${b.label}: ${tl.duration} ms`);
     assert.ok(tl.result <= tl.duration && tl.result >= 0, b.label);
@@ -91,7 +97,7 @@ test("choreograph: continuous, starts and ends on the engine's own pauses, reaso
     const order = tl.cues.map((c) => c.t);
     assert.ok(order.every((t) => t >= 0 && t <= tl.duration), `${b.label}: a cue is outside the timeline`);
   }
-  assert.ok(count > 500 && goals > 3, `${count} calls, ${goals} goals`);
+  assert.ok(count > 500 && goals > 3 && plays > 100, `${count} calls, ${goals} goals, ${plays} drawn plays`);
 });
 
 test("cameraFor: the whole width of the zone fits on every frame shape; the shooter sees the whole goal", () => {

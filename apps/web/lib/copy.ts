@@ -234,7 +234,14 @@ export const COPY = {
   // ---- Calls in words
   "call.pass": "Pass to {name}",
   "call.pass.unknown": "Pass",
+  "call.rim": "Rim it to {name}",
   "call.skate": "Skate to {place}",
+  "call.move": "{name} to {place}",
+  "call.move.more": "{move}, {n} more moving",
+  "call.move.then": "{move}, then {then}",
+  "call.then.pass": "a pass to {name}",
+  "call.then.oneTimer": "a one-timer for {name}",
+  "call.then.shoot": "a shot",
   "call.shoot": "{shot}, {target}",
   "call.setPlay": "Set play: {play}",
   "call.shot.wrist": "Wrist shot",
@@ -253,6 +260,7 @@ export const COPY = {
   "call.play.cross_seam_one_timer": "cross-seam one-timer",
   "call.play.bumper_one_timer": "bumper one-timer",
   "call.play.net_front_tip": "net-front tip",
+  "call.play.low_feed": "feed from behind the net",
   "call.faceoff.point": "Win the draw to the point",
   "call.faceoff.half_wall": "Win the draw to the half wall",
   "call.faceoff.back": "Win the draw straight back",
@@ -285,6 +293,7 @@ export const COPY = {
   "place.net_front": "the front of the net",
   "place.goal_line_left": "the left side of the goal line",
   "place.goal_line_right": "the right side of the goal line",
+  "place.behind_net": "the ice behind the net",
 
   // ---- Sharing
   "share.cta": "Share",
@@ -453,6 +462,7 @@ export const COPY = {
   "spot.net_front": "Net-front",
   "spot.goal_line_left": "Left goal line",
   "spot.goal_line_right": "Right goal line",
+  "spot.behind_net": "Behind the net",
 } as const;
 
 export type CopyKey = keyof typeof COPY;

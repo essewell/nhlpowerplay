@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyCall } from "@powerplay/engine/sim.ts";
+import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { RunSnapshot } from "../contracts.ts";
 import { hasCopy } from "../copy.ts";
 import { makeView, project, type View, type Viewport } from "../stage/camera.ts";
@@ -60,7 +61,8 @@ test("every choice is a call the engine accepts, at the chance the engine gave i
       const why = `${label} ${setup.mode} ${c.key}`;
       const r = applyCall(snap.state, snap.input, c.call, snap.state.callCount);
       assert.ok(r.ok, r.ok ? "" : `${why}: ${r.error}`);
-      const offered = snap.options.find((o) => Object.entries(o.call).every(([k, v]) => k === "formation" || (c.call as Record<string, unknown>)[k] === v));
+      const bare = (call: Call): string => JSON.stringify({ ...call, formation: undefined });
+      const offered = snap.options.find((o) => bare(o.call) === bare(c.call));
       assert.equal(c.p, offered?.p, `${why}: its own chance`);
       assert.equal(c.cut, offered?.cutByClock, `${why}: its own clock`);
       assert.ok(Number.isFinite(c.p) && c.p >= 0 && c.p <= 1, `${why}: p ${c.p}`);
