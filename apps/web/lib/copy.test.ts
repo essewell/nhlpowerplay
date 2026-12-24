@@ -97,10 +97,10 @@ test("hasCopy guards data-driven keys", () => {
   assert.equal(hasCopy("__proto__"), false);
 });
 
-test("spotName covers all 14 engine spots with distinct display names", () => {
+test("spotName covers all 15 engine spots with distinct display names", () => {
   const names = (Object.keys(OZ_SPOTS) as Array<keyof typeof OZ_SPOTS>).map((s) => spotName(s));
-  assert.equal(names.length, 14);
-  assert.equal(new Set(names).size, 14);
+  assert.equal(names.length, 15);
+  assert.equal(new Set(names).size, 15);
   assert.equal(spotName("point_left"), "Left point");
 });
 

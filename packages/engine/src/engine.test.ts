@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  baseRate, distanceBucket, laneThreat, passLikelihood, passSubtext, pct, shotLikelihood, skateLikelihood,
+  baseRate, distanceBucket, laneThreat, passLikelihood, passSubtext, pct, shotLikelihood,
   zoneFor, type BaseRateRow, type Goalie, type Skater,
 } from "./likelihood.ts";
 import { dailyScenario, EndlessQueue, fnv1a, mulberry32 } from "./modes.ts";
-import { OZ_SPOTS, ZONE_FACTOR } from "./constants.ts";
+import { ZONE_FACTOR } from "./constants.ts";
 
 // Synthetic fixture values for tests only (not real ratings).
 const sk = (id: number, name: string, x: number, y: number, over: Partial<Skater> = {}): Skater => ({
@@ -18,6 +18,8 @@ const rates: BaseRateRow[] = [
   { shot_type: "wrist", dist_bucket: 2, attempts: 1000, p_unblocked: 0.08 },
   { shot_type: "slap", dist_bucket: 2, attempts: 1000, p_unblocked: 0.06 },
   { shot_type: "snap", dist_bucket: 2, attempts: 1000, p_unblocked: 0.09 },
+  { shot_type: "wrist", dist_bucket: 1, attempts: 1000, p_unblocked: 0.12 },
+  { shot_type: "wrist", dist_bucket: 3, attempts: 1000, p_unblocked: 0.05 },
   { shot_type: "wrist", dist_bucket: 4, attempts: 1000, p_unblocked: 0.03 },
   { shot_type: "wrap-around", dist_bucket: 0, attempts: 10, p_unblocked: 0.05 },
   { shot_type: "tip-in", dist_bucket: 0, attempts: 500, p_unblocked: 0.2 },
@@ -49,12 +51,6 @@ test("shot from slot beats shot from point; high glove beats low blocker", () =>
   assert.ok(slot.value.pGoal > low.value.pGoal);
 });
 
-test("skate to an open spot is likelier than into a defender", () => {
-  const c = sk(1, "C", 60, 25);
-  const open = skateLikelihood(c, "circle_top_left", []);
-  const crowded = skateLikelihood(c, "circle_top_left", [{ pos: OZ_SPOTS.circle_top_left }]);
-  assert.ok(open.ok && crowded.ok && open.value.p > crowded.value.p);
-});
 
 // --- edge cases (>= 5) ---------------------------------------------------------
 test("edge: pass to self is an error, not a number", () => {

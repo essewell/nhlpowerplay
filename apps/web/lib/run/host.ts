@@ -61,10 +61,10 @@ type RunActor = Actor<typeof runMachine>;
 type Pause = { state: RunState; ev: PauseEval };
 
 /** Every option at a pause, valued. null and a warning when it cannot be: a run goes on without its grade. */
-export function valuePause(state: RunState, input: RunInput): Pause | null {
+export function valuePause(state: RunState, input: RunInput, call?: Call): Pause | null {
   let why: string;
   try {
-    const ev = evaluatePause(state, input);
+    const ev = evaluatePause(state, input, call);
     if (ev.ok) return { state, ev: ev.value };
     why = ev.error;
   } catch (e) {
@@ -151,7 +151,11 @@ export class RunHost {
   /** The grade of the call just applied, from the pause it was made at. null (and a warning) when it has none. O(options). */
   private gradeCall(call: Call): CallReview | null {
     if (this.pause === null) return null;
-    const r = reviewCall(this.pause.ev, this.pause.state, call);
+    const { state } = this.pause;
+    // A drawn play is not on the list of options, so it is valued once it has been made.
+    const ev = call.type === "move" ? valuePause(state, this.actor.getSnapshot().context.input, call)?.ev : this.pause.ev;
+    if (ev === undefined) return null;
+    const r = reviewCall(ev, state, call);
     if (r.ok) return r.value.review;
     console.warn(`PowerPlay: call ${this.pause.ev.callIndex} was not graded: ${r.error}`);
     return null;

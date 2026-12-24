@@ -9,8 +9,9 @@
  * (grader.test.ts checks this by Monte Carlo).
  *
  * Sound play after the graded call ("continuation"):
- *   in the zone  the best of pass / shoot / set play in the current arrangement. Skating is graded at the
- *                pause itself but left out of the continuation: every skate opens a new arrangement;
+ *   in the zone  the best of pass / shoot / set play in the current arrangement. Skating, drawn plays and rims are
+ *                graded at the pause itself (the touch that follows them too) but left out of the continuation: every
+ *                skate opens a new arrangement;
  *   draws        the best taker, the best target, the current formation;
  *   entries      the best carry (three lanes) in the current formation.
  *
@@ -29,19 +30,20 @@
 import { absS, expireUpTo, periodLengthS, ppActive, ppEndS, releaseOnGoal, strengthOf } from "./clock.ts";
 import {
   BREAKOUT, CLEAR_REENTRY_MIN_S, FACEOFF, FACEOFF_DOTS, GRADE_MAX_LOSS_PTS, KILL, NET, OZ_SPOTS, PK, POINTS_PER_GOAL, PP_FORMATIONS,
-  RECOVERY, REGULATION_PERIODS, SET_PLAYS, TIME, type KillStyle, type SetPlayId, type SpotName,
+  RECOVERY, REGULATION_PERIODS, SET_PLAYS, TEMPO, TIME, type KillStyle, type SetPlayId, type SpotName,
 } from "./constants.ts";
-import { fitOf, moveCarrierTo, nearestPp, placePp, placePpPinned, spotPos, type FormationSide, type PpSpot } from "./formation.ts";
+import { fitOf, nearestPp, placePp, placePpPinned, posOf, spotPos, type FormationSide, type PpSpot } from "./formation.ts";
 import type { Corner, Skater, Vec2 } from "./likelihood.ts";
 import { err, ok, type Result } from "./result.ts";
 import type {
   Arrival, Call, EntryLane, EntryMethod, FaceoffDot, FaceoffTarget, GoalieState, Penalty, PpFormationName, RunInput, RunState,
 } from "./sim-types.ts";
 import {
-  breakoutP, ENTRY_LOSS, entryLanding, faceoffWinner, joinSkaters, priceCalls, reboundArrival, wideSpot, type Evaluated, type Plan,
+  breakoutP, ENTRY_LOSS, entryLanding, evaluate, faceoffWinner, joinSkaters, priceCalls, reboundArrival, touches, wideSpot, type Evaluated,
+  type Plan, type View,
 } from "./sim.ts";
 import {
-  entryOdds, drawTakers, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds, setPlayReceiver, setPlayTarget,
+  atNetFront, entryOdds, drawTakers, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, loners, passOdds, pkShape, setPlayOdds, setPlayReceiver, setPlayTarget,
   shotOdds, shotSplit, type PricedShot,
   shotSeconds,
 } from "./tempo.ts";
@@ -90,13 +92,23 @@ const SIDES: readonly FormationSide[] = ["left", "right"];
 const LANES: readonly EntryLane[] = ["left", "middle", "right"];
 const CONT_ENTRIES: readonly { method: EntryMethod; lane: EntryLane }[] = LANES.map((lane) => ({ method: "carry", lane }));
 
-// How the puck arrived, as a small integer: 0 = settled, 1 + i = pass from skater i, REB = rebound.
+// How the puck arrived, as a small integer: 0 = settled, REB = rebound, else a pass from skater i after `build` moves in a row.
 const SETTLED = 0;
-const REB = 7;
-const ARRIVALS = 8;
-const NO_SPOT = SPOTS.length;        // memo key for "settled"
-const REB_SPOT = SPOTS.length + 1;   // memo key for "rebound"
-const FROM_SPOTS = SPOTS.length + 2;
+const MAX_MEN = 6;
+const REB = 1 + MAX_MEN * TEMPO.BUILD_MAX;
+const ARRIVALS = REB + 1;
+const passed = (from: number, build: number): number => 1 + (build - 1) * MAX_MEN + from;
+/** Moves in a row behind an arrival code, and the passer. O(1). */
+const buildIn = (r: number): number => (r === SETTLED || r === REB ? 0 : Math.floor((r - 1) / MAX_MEN) + 1);
+const passerIn = (r: number): number => (r - 1) % MAX_MEN;
+const nextIn = (r: number): number => Math.min(TEMPO.BUILD_MAX, buildIn(r) + 1);
+// Memo keys. A place is a named spot or, after a drawn play, a point on the ice (numbered as they turn up).
+const PLACES = 128;
+const FROM_SETTLED = PLACES * TEMPO.BUILD_MAX;
+const FROM_REBOUND = FROM_SETTLED + 1;
+const FROMS = FROM_SETTLED + 2;
+const MAX_PK = 8;
+const COVERS = 256;
 const SHOT_NUMS = 4;                 // pBlocked, then goal / save / miss probability overall
 
 /** The clock ahead: strength per second and where steps get cut. Index = seconds from now, 0..H. */
@@ -153,10 +165,9 @@ interface Tables {
   entryP: Map<string, number>;
 }
 
-const arrKey = (k: number, spots: readonly PpSpot[]): string => `${k}|${spots.map((x) => `${x.id}:${x.spot}`).join()}`;
+const arrKey = (k: number, spots: readonly PpSpot[]): string => `${k}|${spots.map((x) => `${x.id}:${x.at === undefined ? x.spot : `${x.at.x},${x.at.y}`}`).join(";")}`;
 const indexOf = (spots: readonly PpSpot[], id: number): number => spots.findIndex((x) => x.id === id);
 const nearIdx = (spots: readonly PpSpot[], p: Vec2): number => indexOf(spots, un(nearestPp(spots, p)));
-const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const dotSide = (dot: FaceoffDot, side: FormationSide): FormationSide => (dot === "centre" ? side : dot === "oz_left" ? "left" : "right");
 
 /** O(T x K^2). The clock from absolute second `now` on, if the PP does not score. chainGoals fills in afterGoal. */
@@ -218,7 +229,7 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
   const n = Math.max(...segs.map((s) => s.pp));
   const skaters = new Map(input.pp.skaters.map((s, i) => [s.id, { s, i }]));
   const who = (id: number): { s: RunInput["pp"]["skaters"][number]; i: number } => skaters.get(id) ?? un(err(`unknown PP skater ${id}`));
-  const standing = (id: number, spot: SpotName): Skater => ({ ...who(id).s, pos: spotPos(spot) });
+  const standing = (id: number, pos: Vec2): Skater => ({ ...who(id).s, pos });
   const ctxs: Ctx[] = [];
   const arr64 = (): Float64Array => new Float64Array(H + 1);
   const ctxOf = (formation: PpFormationName, side: FormationSide): number => {
@@ -272,45 +283,66 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
   const drawP = segs.map((g) => Math.max(...drawTakers(input.pp.skaters.slice(0, g.pp)).map((s) => un(faceoffOdds(input, s)).p)));
 
   // ---- pricing, memoised by geometry
-  const passMemo = new Map<number, number>(), shotMemo = new Map<number, Float64Array>();
-  const playMemo = new Map<number, { p: number; shot: Float64Array }>();
+  const passMemo = new Map<number, { p: number; mid: Vec2 }>(), shotMemo = new Map<number, Float64Array>();
+  const playMemo = new Map<number, { p: number; mid: Vec2; shot: Float64Array }>();
   const shapeMemo = new Map<number, { pk: Vec2[]; goalie: GoalieState }>();
-  const arrivalOf = (from: number): Arrival => (from === NO_SPOT ? null
-    : from === REB_SPOT ? { from: { x: NET.x, y: NET.y }, how: "rebound" } : { from: spotPos(at(SPOTS, from)), how: "pass" });
-  const shape = (spot: SpotName, from: number, pkN: number): { pk: Vec2[]; goalie: GoalieState } => {
-    const key = (spotNo(spot) * FROM_SPOTS + from) * 8 + pkN;
+  const places: Vec2[] = SPOTS.map(spotPos), placeNos = new Map<string, number>();
+  const placeNo = (x: PpSpot): number => {
+    if (x.at === undefined) return spotNo(x.spot);
+    const key = `${x.at.x},${x.at.y}`;
+    let i = placeNos.get(key);
+    if (i === undefined) {
+      i = places.push({ x: x.at.x, y: x.at.y }) - 1;
+      if (i >= PLACES) throw new GraderError("too many places");
+      placeNos.set(key, i);
+    }
+    return i;
+  };
+  const coverNos = new Map<string, number>([["", 0]]);
+  /** The men the kill has to pick up when `id` has the puck: who they are and a number for the memo keys. */
+  const coverOf = (spots: readonly PpSpot[], id: number): { no: number; men: Vec2[] } => {
+    const men = loners(spots, id), key = men.map((p) => `${p.x},${p.y}`).join(";");
+    const no = coverNos.get(key) ?? coverNos.size;
+    if (no >= COVERS) throw new GraderError("too many drawn arrangements");
+    coverNos.set(key, no);
+    return { no, men };
+  };
+  const arrivalOf = (from: number): Arrival => (from === FROM_SETTLED ? null
+    : from === FROM_REBOUND ? { from: { x: NET.x, y: NET.y }, how: "rebound" }
+      : { from: { ...at(places, Math.floor(from / TEMPO.BUILD_MAX)) }, how: "pass", n: (from % TEMPO.BUILD_MAX) + 1 });
+  const shape = (key: number, me: PpSpot, from: number, pkN: number, cover: readonly Vec2[]): { pk: Vec2[]; goalie: GoalieState } => {
     let r = shapeMemo.get(key);
     if (r === undefined) {
-      const p = spotPos(spot), a = arrivalOf(from);
-      r = { pk: un(pkShape(p, a, pkN, kill)), goalie: goalieFor(p, a) };
+      const p = posOf(me), a = arrivalOf(from);
+      r = { pk: un(pkShape(p, a, pkN, kill, false, cover)), goalie: goalieFor(p, a) };
       shapeMemo.set(key, r);
     }
     return r;
   };
   const optionsFor = (ix: number[], num: number[], spots: readonly PpSpot[], c: number, r: number, pkN: number,
     siteOf: (spot: SpotName) => number): void => {
-    const me = at(spots, c), meI = who(me.id).i;
-    const from = r === SETTLED ? NO_SPOT : r === REB ? REB_SPOT : spotNo(at(spots, r - 1).spot);
-    const base = ((meI * SPOTS.length + spotNo(me.spot)) * FROM_SPOTS + from) * 8 + pkN;
-    const { pk, goalie } = shape(me.spot, from, pkN), arrival = arrivalOf(from), pos = spotPos(me.spot);
+    const me = at(spots, c), meI = who(me.id).i, pos = posOf(me), cover = coverOf(spots, me.id);
+    const from = r === SETTLED ? FROM_SETTLED : r === REB ? FROM_REBOUND : placeNo(at(spots, passerIn(r))) * TEMPO.BUILD_MAX + buildIn(r) - 1;
+    const stand = ((placeNo(me) * FROMS + from) * MAX_PK + pkN) * COVERS + cover.no, base = stand * MAX_MEN + meI;
+    const { pk, goalie } = shape(stand, me, from, pkN, cover.men), arrival = arrivalOf(from);
     const head = ix.push(c * ARRIVALS + r, c, spots.length - 1, 0, 0);
     spots.forEach((x, j) => {
       if (j === c) return;
-      const key = base * SPOTS.length + spotNo(x.spot);
-      let p = passMemo.get(key);
-      if (p === undefined) {
-        p = un(passOdds(standing(me.id, me.spot), standing(x.id, x.spot), pk, kill, arrival)).p;
-        passMemo.set(key, p);
+      const key = base * PLACES + placeNo(x);
+      let o = passMemo.get(key);
+      if (o === undefined) {
+        o = un(passOdds(standing(me.id, pos), standing(x.id, posOf(x)), pk, kill, arrival));
+        passMemo.set(key, o);
       }
-      num.push(p);
-      ix.push(j * ARRIVALS + 1 + c, nearIdx(spots, mid(pos, spotPos(x.spot))));
+      num.push(o.p);
+      ix.push(j * ARRIVALS + passed(c, nextIn(r)), nearIdx(spots, o.mid));
     });
     const screened = isScreened(spots, me.id);
     const shotKey = base * 2 + (screened ? 1 : 0);
     let shots = shotMemo.get(shotKey);
     if (shots === undefined) {
-      const sk = standing(me.id, me.spot);
-      shots = worthwhile(legalShots(me.spot, arrival).flatMap((o) => CORNERS.map((corner) =>
+      const sk = standing(me.id, pos);
+      shots = worthwhile(legalShots(pos, arrival).flatMap((o) => CORNERS.map((corner) =>
         shotNumbers(un(shotOdds(input, sk, o, corner, pk, goalie, screened, arrival))))));
       shotMemo.set(shotKey, shots);
     }
@@ -321,14 +353,14 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
       const rid = t === null ? null : setPlayReceiver(spots, me.id, t.spot);
       if (t === null || rid === null) return;
       const scr = isScreened(spots, rid);
-      const key = ((base * SET_PLAY_IDS.length + pi) * input.pp.skaters.length + who(rid).i) * 2 + (scr ? 1 : 0);
+      const key = (((base * SET_PLAY_IDS.length + pi) * MAX_MEN + who(rid).i) * 2 + (scr ? 1 : 0)) * COVERS + coverOf(spots, rid).no;
       let m = playMemo.get(key);
       if (m === undefined) {
-        const o = un(setPlayOdds(input, id, standing(me.id, me.spot), standing(rid, t.spot), t.corner, pk, kill, arrival, scr));
-        m = { p: o.pass.p, shot: shotNumbers(o.shot) };
+        const o = un(setPlayOdds(input, id, standing(me.id, pos), standing(rid, spotPos(t.spot)), t.corner, pk, kill, arrival, spots));
+        m = { p: o.pass.p, mid: o.pass.mid, shot: shotNumbers(o.shot) };
         playMemo.set(key, m);
       }
-      ix.push(nearIdx(spots, mid(pos, spotPos(t.spot))), siteOf(t.spot));
+      ix.push(nearIdx(spots, m.mid), siteOf(t.spot));
       num.push(m.p, ...m.shot);
       plays++;
     });
@@ -341,16 +373,18 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
     a.bySeg = segs.map((s) => {
       if (s.pp < a.spots.length) return null; // built for a later, bigger power play
       const spots = s.pp === a.spots.length ? a.spots : un(joinSkaters(a.spots, formation, side, s.pp, input));
-      const siteSpots = spots.map((x) => x.spot);
+      // The carriers' own places first (index = skater), then the spots set plays are shot from.
+      const siteSpots = spots.map(posOf), named = new Map<SpotName, number>();
       const siteOf = (sp: SpotName): number => {
-        const i = siteSpots.indexOf(sp);
-        return i >= 0 ? i : siteSpots.push(sp) - 1;
+        const i = named.get(sp) ?? siteSpots.push(spotPos(sp)) - 1;
+        named.set(sp, i);
+        return i;
       };
       const ix: number[] = [], num: number[] = [];
       let states = 0;
       for (let c = 0; c < s.pp; c++) {
         for (let r = 0; r < ARRIVALS; r++) {
-          const reachable = r === SETTLED || (r === REB ? reboundArrival(at(spots, c).spot) !== null : r - 1 !== c && r - 1 < s.pp);
+          const reachable = r === SETTLED || (r === REB ? reboundArrival(posOf(at(spots, c))) !== null : passerIn(r) !== c && passerIn(r) < s.pp);
           if (!reachable) continue;
           optionsFor(ix, num, spots, c, r, s.pk, siteOf);
           states++;
@@ -358,8 +392,8 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
       }
       return {
         spots, opts: { states, ix: Int32Array.from(ix), p: Float64Array.from(num) },
-        scramble: spots.map((x) => (reboundArrival(x.spot) === null ? SETTLED : REB)),
-        sites: siteSpots.map((sp) => ({ ...siteBase(spots, sp), dotK: kOther(a.k, spotPos(sp).y >= 0 ? "left" : "right") })),
+        scramble: spots.map((x) => (reboundArrival(posOf(x)) === null ? SETTLED : REB)),
+        sites: siteSpots.map((p) => ({ ...siteBase(spots, p), dotK: kOther(a.k, p.y >= 0 ? "left" : "right") })),
       };
     });
   }
@@ -370,12 +404,12 @@ function solve(input: RunInput, kill: KillStyle, line: Line, roots: Roots,
   return T;
 }
 
-/** O(S). Who gets to a blocked, wide or rebounding shot from `spot`, and whether that is a scramble. */
-function siteBase(spots: readonly PpSpot[], spot: SpotName): Omit<Site, "dotK"> {
-  const p = spotPos(spot), near = nearIdx(spots, p), wide = nearIdx(spots, wideSpot(p));
-  const front = spots.findIndex((x) => x.spot === "net_front");
+/** O(S). Who gets to a blocked, wide or rebounding shot from `p`, and whether that is a scramble. */
+function siteBase(spots: readonly PpSpot[], p: Vec2): Omit<Site, "dotK"> {
+  const near = nearIdx(spots, p), wide = nearIdx(spots, wideSpot(p));
+  const front = spots.findIndex((x) => atNetFront(posOf(x)));
   const net = front >= 0 ? front : nearIdx(spots, NET);
-  const scr = (i: number): number => (reboundArrival(at(spots, i).spot) === null ? SETTLED : REB);
+  const scr = (i: number): number => (reboundArrival(posOf(at(spots, i))) === null ? SETTLED : REB);
   return { near, nearR: scr(near), wide, wideR: scr(wide), net, netR: scr(net) };
 }
 
@@ -632,8 +666,8 @@ function solveFrom(view: RunState, input: RunInput, priced: readonly Evaluated[]
   const arrs: Roots["arrs"] = [{ formation, side, spots: view.ppSpots }];
   const formations = new Set<PpFormationName>([formation]);
   for (const { plan } of priced) {
-    if (plan.kind === "skate" && view.carrier.kind === "pp") {
-      arrs.push({ formation, side, spots: un(moveCarrierTo(view.ppSpots, view.carrier.id, plan.to)) });
+    if (plan.kind === "move") {
+      arrs.push({ formation, side, spots: plan.play.spots });
     } else if (plan.kind === "zone_entry") {
       formations.add(plan.formation);
     } else if (plan.kind === "faceoff" && plan.formation !== undefined) {
@@ -661,9 +695,29 @@ function afterDraw(view: RunState, input: RunInput, plan: Extract<Plan, { kind: 
   return un(placePpPinned(ids, plan.formation, dotSide(plan.dot, view.formationSide), [{ id: w, spot }], fitOf(input)));
 }
 
-/** Value of one priced option at `view`, `t` seconds after the tables start. O(S). */
-function planValue({ T }: Solved, view: RunState, e: Evaluated, t: number): number {
-  const { line, ctxs, n } = T, { plan } = e, b = at(line.bound, t), t1 = t + e.option.durationS;
+/**
+ * Value of holding the puck at second t in arrangement `a` when the tables have no entry for how it got there (a carry,
+ * a rim): the best touch from exactly that situation, then sound play. O(C x pricing).
+ */
+function touchValue(S: Solved, view: RunState, a: Arr, id: number, arrival: Arrival, t: number): number {
+  const { T } = S, { line, input, kill } = T;
+  // On a boundary the tables hold what play turns into, whoever has it.
+  if (t >= line.H || line.restart[t] === true) return at(a.v, t * T.n * ARRIVALS + SETTLED);
+  const seg = at(line.seg, t), set = at(a.bySeg, seg);
+  // A man has just had to leave (regular-season overtime only): the tables do not follow that either.
+  if (set === null) return at(a.v, t * T.n * ARRIVALS + SETTLED);
+  const c = indexOf(set.spots, id);
+  const puck = posOf(at(set.spots, c)), pkPos = un(pkShape(puck, arrival, at(line.segs, seg).pk, kill, false, loners(set.spots, id)));
+  const s: RunState = { ...view, phase: { kind: "decision" }, ppSpots: set.spots, carrier: { kind: "pp", id }, puck, arrival, pkPos, goalie: goalieFor(puck, arrival) };
+  const v: View = { input, gt: input.gameType, kill, s, now: t, boundary: at(line.bound, t) };
+  let best = -Infinity;
+  for (const call of un(touches(v))) best = Math.max(best, planValue(S, s, un(evaluate(v, call)), t, a));
+  return best;
+}
+
+/** Value of one priced option at `view`, `t` seconds after the tables start. `arr`: its arrangement, when it is known. O(S), a skate or a rim O(C x pricing). */
+function planValue(S: Solved, view: RunState, e: Evaluated, t: number, arr?: Arr): number {
+  const { T } = S, { line, ctxs, n } = T, { plan } = e, b = at(line.bound, t), t1 = t + e.option.durationS;
   const k = ctxs.findIndex((c) => c.formation === view.formation && c.side === view.formationSide);
   const kOf = (f: PpFormationName, side: FormationSide): number => ctxs.findIndex((c) => c.formation === f && c.side === side);
   const ctx = at(ctxs, k);
@@ -684,28 +738,47 @@ function planValue({ T }: Solved, view: RunState, e: Evaluated, t: number): numb
     }
     default: break;
   }
-  const c = view.carrier.kind === "pp" ? indexOf(view.ppSpots, view.carrier.id) : -1;
-  const a = find(k, view.ppSpots), set = at(a.bySeg, at(line.seg, t));
-  if (c < 0 || set === null) throw new GraderError("no carrier to value");
-  const fail = (table: Float64Array, m: Vec2): number => at(table, t1 * n + nearIdx(set.spots, m));
-  const shot = (spot: SpotName, s: PricedShot): number => {
-    const site: Site = { ...siteBase(set.spots, spot), dotK: kOf(view.formation, spotPos(spot).y >= 0 ? "left" : "right") };
-    const x = afterShot(T, a, site, t1);
-    return shotValue(shotNumbers(s), 0, x.blocked, 1 + line.afterGoal(k, t1), x.saved, x.missed);
+  if (view.carrier.kind !== "pp") throw new GraderError("no carrier to value");
+  const me = view.carrier.id, a = arr ?? find(k, view.ppSpots);
+  const menOf = (x: Arr): PpSpot[] => {
+    const set = at(x.bySeg, at(line.seg, t));
+    if (set === null) throw new GraderError("no lineup to value");
+    return set.spots;
   };
+  /** Nobody has it at `p`: who is nearest decides. */
+  const fail = (x: Arr, table: Float64Array, p: Vec2): number => at(table, t1 * n + nearIdx(menOf(x), p));
+  const pass = (x: Arr, o: { to: number; p: number; mid: Vec2; n: number }): number =>
+    o.p * vAt(x, indexOf(menOf(x), o.to), passed(indexOf(menOf(x), me), o.n)) + (1 - o.p) * fail(x, x.fail, o.mid);
+  const shot = (x: Arr, from: Vec2, s: PricedShot): number => {
+    const site: Site = { ...siteBase(menOf(x), from), dotK: kOf(view.formation, from.y >= 0 ? "left" : "right") };
+    const w = afterShot(T, x, site, t1);
+    return shotValue(shotNumbers(s), 0, w.blocked, 1 + line.afterGoal(k, t1), w.saved, w.missed);
+  };
+  const placeOf = (x: Arr, id: number): Vec2 => posOf(at(menOf(x), indexOf(menOf(x), id)));
   switch (plan.kind) {
-    case "pass": return plan.p * vAt(a, indexOf(set.spots, plan.to), 1 + c) + (1 - plan.p) * fail(a.fail, plan.mid);
-    case "skate": return plan.p * vAt(find(k, un(moveCarrierTo(view.ppSpots, at(view.ppSpots, c).id, plan.to))), c, SETTLED)
-      + (1 - plan.p) * fail(a.loose, plan.mid);
-    case "shoot": return shot(at(set.spots, c).spot, plan.shot);
-    case "set_play": return plan.passP * shot(plan.toSpot, plan.shot) + (1 - plan.passP) * fail(a.fail, plan.mid);
+    case "pass": return pass(a, plan);
+    case "rim": return plan.p * touchValue(S, view, a, plan.to, plan.arrival, t1) + (1 - plan.p) * fail(a, a.loose, plan.end);
+    case "shoot": return shot(a, plan.at, plan.shot);
+    case "set_play": return plan.passP * shot(a, spotPos(plan.toSpot), plan.shot) + (1 - plan.passP) * fail(a, a.fail, plan.mid);
+    case "move": {
+      const { play, then } = plan, x = find(k, play.spots);
+      const kept = then === null ? touchValue(S, view, x, me, play.arrival, t1)
+        : then.kind === "pass" ? pass(x, then)
+          : then.kind === "shoot" ? shot(x, placeOf(x, me), then.shot)
+            : then.passP * shot(x, placeOf(x, then.to), then.shot) + (1 - then.passP) * fail(x, x.fail, then.mid);
+      return play.p * kept + (1 - play.p) * fail(a, a.loose, play.lost);
+    }
   }
 }
 
-/** Every option of a pause: the legal calls, then (draws and entries) the same calls in the other formations. O(C x pricing). */
-function pauseOptions(state: RunState, input: RunInput): { view: RunState; priced: Evaluated[] } {
+/**
+ * Every option of a pause: the legal calls, then (draws and entries) the same calls in the other formations, or the
+ * drawn play in `drawn`, which no list could hold. O(C x pricing).
+ */
+function pauseOptions(state: RunState, input: RunInput, drawn?: Call): { view: RunState; priced: Evaluated[] } {
   const base = un(priceCalls(state, input));
   const kind = state.phase.kind;
+  if (drawn?.type === "move") return { view: base.view, priced: [...base.priced, ...un(priceCalls(state, input, [drawn])).priced] };
   if (kind !== "faceoff" && kind !== "zone_entry") return base;
   const others = FORMATIONS.filter((f) => f !== base.view.formation).flatMap((formation) =>
     base.priced.flatMap(({ option: { call } }): Call[] =>
@@ -713,10 +786,13 @@ function pauseOptions(state: RunState, input: RunInput): { view: RunState; price
   return { view: base.view, priced: [...base.priced, ...un(priceCalls(state, input, others)).priced] };
 }
 
-/** Grade every option at a pause. Errors on an ended run or malformed input. Cost: see the header. */
-export function evaluatePause(state: RunState, input: RunInput): Result<PauseEval> {
+/**
+ * Grade every option at a pause. `call`: the call that was made there, so that a drawn play is graded along with the
+ * rest. Errors on an ended run or malformed input. Cost: see the header.
+ */
+export function evaluatePause(state: RunState, input: RunInput, call?: Call): Result<PauseEval> {
   return guarded(() => {
-    const { view, priced } = pauseOptions(state, input);
+    const { view, priced } = pauseOptions(state, input, call);
     if (priced.length === 0) throw new GraderError("no legal calls");
     const solved = solveFrom(view, input, priced);
     const options = priced.map((e) => ({ call: e.option.call, p: e.option.p, value: planValue(solved, view, e, 0) }));
@@ -736,7 +812,7 @@ export function soundPolicy(input: RunInput): (state: RunState) => Result<{ call
   const cache = new Map<string, Solved>();
   return (state) => guarded(() => {
     const { view, priced } = un(priceCalls(state, input));
-    const allowed = priced.filter(({ option: { call: c } }) => c.type !== "skate"
+    const allowed = priced.filter(({ option: { call: c } }) => c.type !== "skate" && !(c.type === "pass" && c.rim === true)
       && (c.type !== "zone_entry" || CONT_ENTRIES.some((e) => e.method === c.method)));
     const now = un(absS(view.clock, input.gameType));
     const key = JSON.stringify([view.penalties, view.goaliePulled, view.score, view.formation]);
@@ -758,7 +834,8 @@ export function soundPolicy(input: RunInput): (state: RunState) => Result<{ call
 /** O(1). Same call; lane and formation compare as given. */
 function sameCall(a: Call, b: Call): boolean {
   switch (a.type) {
-    case "pass": return b.type === "pass" && a.to === b.to;
+    case "pass": return b.type === "pass" && a.to === b.to && a.rim === b.rim;
+    case "move": return b.type === "move" && JSON.stringify(a) === JSON.stringify(b);
     case "skate": return b.type === "skate" && a.to === b.to;
     case "shoot": return b.type === "shoot" && a.option === b.option && a.corner === b.corner;
     case "set_play": return b.type === "set_play" && a.id === b.id;

@@ -4,23 +4,26 @@
  * Complexity: O(C x F) for C options and F filters, C is about 80.
  */
 import type { EntryMethod, FaceoffTarget, PpFormationName } from "@powerplay/engine/sim-types.ts";
-import type { Call } from "@powerplay/engine/sim-types.ts";
-import type { ShotOption, SpotName } from "@powerplay/engine/constants.ts";
-import { killStyleOf, setPlayReceiver, setPlayTarget } from "@powerplay/engine/tempo.ts";
+import type { Call, CallOption, MoveLine } from "@powerplay/engine/sim-types.ts";
+import { NET, TEMPO, type ShotOption, type SpotName } from "@powerplay/engine/constants.ts";
+import { posOf } from "@powerplay/engine/formation.ts";
+import { buildOf, killStyleOf, setPlayReceiver, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
 import type { RunSnapshot } from "../contracts.ts";
 import { pctValue, spotName, t } from "../copy.ts";
-import { cornerAt } from "../stage/choreo.ts";
+import { cornerAt } from "../stage/corners.ts";
 import { layoutOf, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
 import { MAN_FT } from "../stage/figure-art.ts";
+import type { DrawnPlay } from "../stage/scene.ts";
+import { drawingOf, isNext, type Next } from "./draw.ts";
 import { ENTRY_LANES, entryMethods, faceoffTakers, groupOptions, playerLabel, sortByChance, type GroupedOptions } from "./options.ts";
 import { fillCopy } from "./strings.ts";
 
 export type Mode4 = "pass" | "skate" | "shoot" | "set_play";
 export const MODES4 = ["pass", "skate", "shoot", "set_play"] as const satisfies readonly Mode4[];
 
-/** Where a choice sits on the table (feet). `head` is the top of the man standing there, for taps on the man himself. */
+/** Where a choice sits on the table (feet). `head` is the top of the man standing there, for taps on the man himself: his tag hangs under his peg. */
 export interface Anchor { x: number; y: number; z: number; head?: number }
 export interface Choice {
   key: string;
@@ -43,8 +46,11 @@ export interface Setup {
   taker: number | null;
   method: EntryMethod | null;
   formation: PpFormationName | null;
+  /** A play being drawn, in the order the lines were drawn, and what he does at the end of it. */
+  lines: readonly MoveLine[];
+  next: Next | null;
 }
-export const FRESH_SETUP: Setup = { mode: "pass", shot: null, taker: null, method: null, formation: null };
+export const FRESH_SETUP: Setup = { mode: "pass", shot: null, taker: null, method: null, formation: null, lines: [], next: null };
 
 export interface Segment { id: string; label: string; p: number | null; on: boolean; patch: Partial<Setup> }
 export interface Board {
@@ -55,6 +61,8 @@ export interface Board {
   segments: { label: string; items: Segment[] }[];
   /** What the percentage on every choice means. */
   meaning: string;
+  /** The drawn play, painted on the ice. */
+  drawn?: DrawnPlay;
 }
 
 const FACEOFF_TARGETS = ["point", "half_wall", "back"] as const satisfies readonly FaceoffTarget[];
@@ -94,6 +102,43 @@ function shotBoard(g: GroupedOptions, s: Setup, snap: RunSnapshot): Pick<Board, 
     }),
   };
 }
+
+const ACTS = ["pass", "one_timer", "shoot"] as const satisfies readonly Next["act"][];
+/** The skate board once there is a line on the ice: one call to make, and what he does when he is there. */
+function drawnBoard(snap: RunSnapshot, s: Setup): Board | null {
+  const d = drawingOf(snap, s.lines, s.next);
+  if (d === null || snap.state.carrier.kind !== "pp") return null;
+  const name = (id: number): string => playerLabel(snap, id).lastName;
+  const target = (o: CallOption): number | null => (o.call.type === "move" && o.call.then !== undefined && o.call.then.type !== "shoot" ? o.call.then.to : null);
+  const ofAct = (act: Next["act"]): CallOption[] => sortByChance(d.then.filter((o) => o.call.type === "move" && o.call.then?.type === act));
+  const chosen = s.next !== null && isNext(d.option, s.next) ? s.next : null;
+  const segments: Board["segments"] = [{
+    label: fillCopy("bench.then"),
+    items: [
+      { id: "keep", label: fillCopy("bench.then.keep"), p: d.keep.p, on: chosen === null, patch: { next: null } },
+      ...ACTS.flatMap((act) => {
+        const top = ofAct(act)[0];
+        return top === undefined ? [] : [{ id: act, label: fillCopy(`bench.then.${act}`), p: top.p, on: chosen?.act === act, patch: { next: { act, to: target(top) } } }];
+      }),
+    ],
+  }];
+  if (chosen !== null && chosen.act !== "shoot") segments.push({
+    label: fillCopy("bench.then.to"),
+    items: ofAct(chosen.act).map((o) => ({ id: String(target(o)), label: name(target(o) ?? 0), p: o.p, on: chosen.to === target(o), patch: { next: { act: chosen.act, to: target(o) } } })),
+  });
+  const scores = chosen !== null && chosen.act !== "pass";
+  const label = fillCopy("bench.drawn.go");
+  return {
+    kind: "decision", segments, meaning: fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null ? "bench.meaning.skate" : "bench.meaning.drawn"),
+    choices: [{ key: "drawn", call: d.option.call, label, sub: fillCopy("bench.drawn.time", { s: d.option.durationS }), spoken: label, p: d.option.p, cut: d.option.cutByClock, at: { ...d.end, z: 0, head: 0 } }],
+    drawn: d.painted,
+  };
+}
+
+/** "14% shot from there": the best shot a move opens up, or null when the engine did not say or there is none. */
+const opens = (o: CallOption): string | null => { const p = o.breakdown["nextShot"]; return p === undefined || p === 0 ? null : fillCopy("bench.opens", { chance: chance(p) }); };
+/** ft. The tag of a rim hangs on the boards just past him, where it comes from. */
+const RIM_TAG = { PAST: 14, X_MAX: 94, Y: 39 } as const;
 
 /** Everything on offer at this pause, with the player's setup applied. null when the run is not waiting for a call. */
 export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
@@ -159,24 +204,31 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
         kind: "decision", segments: [], meaning,
         choices: sortByChance(g.pass).map((o) => {
           const who = playerLabel(snap, o.call.to), spot = spotOf(o.call.to), at = men.get(o.call.to) ?? { x: 60, y: 0 };
+          if (o.call.rim === true) {
+            const label = t("call.rim", { name: who.lastName });
+            return { key: `rim-${o.call.to}`, call: o.call, label, sub: opens(o), spoken: label, p: o.p, cut: o.cutByClock, at: { x: Math.min(RIM_TAG.X_MAX, at.x + RIM_TAG.PAST), y: Math.sign(at.y) * RIM_TAG.Y, z: 0 }, tag: fillCopy("bench.rim.tag") };
+          }
           return {
-            key: String(o.call.to), call: o.call, label: who.lastName, sub: spot === null ? null : spotName(spot), spoken: t("call.pass", { name: who.lastName }),
+            key: String(o.call.to), call: o.call, label: who.lastName, sub: opens(o) ?? (spot === null ? null : spotName(spot)), spoken: t("call.pass", { name: who.lastName }),
             p: o.p, cut: o.cutByClock, at: { ...at, z: 0, head: MAN_FT },
           };
         }),
       };
-    case "skate":
-      return {
+    case "skate": {
+      const drawn = drawnBoard(snap, s);
+      return drawn ?? {
         kind: "decision", segments: [], meaning,
         choices: sortByChance(g.skate).map((o) => ({
-          key: o.call.to, call: o.call, label: spotName(o.call.to), sub: null, spoken: t("call.skate", { place: t(`place.${o.call.to}`) }),
+          key: o.call.to, call: o.call, label: spotName(o.call.to), sub: opens(o), spoken: t("call.skate", { place: t(`place.${o.call.to}`) }),
           p: o.p, cut: o.cutByClock, at: { ...spotFeet(o.call.to), z: 0 },
         })),
       };
+    }
     case "shoot":
       return { kind: "decision", meaning, ...shotBoard(g, s, snap) };
     case "set_play": {
-      const from = snap.state.carrier.kind === "pp" ? men.get(snap.state.carrier.id) : undefined;
+      const holder = snap.state.carrier, spot = holder.kind === "pp" ? snap.state.ppSpots.find((x) => x.id === holder.id) : undefined;
+      const from = spot === undefined ? undefined : posOf(spot);
       return {
         kind: "decision", segments: [], meaning,
         choices: sortByChance(g.setPlay).map((o) => {
@@ -206,6 +258,26 @@ export function modeCounts(snap: RunSnapshot): Record<Mode4, number> {
   return { pass: g.pass.length, skate: g.skate.length, shoot: g.shoot.length, set_play: g.setPlay.length };
 }
 
+/** How far the kill has come apart, 0 (set) to 3 (scrambling): moves in a row it has been chasing. null when nobody has the puck in the zone. O(1). */
+export function pressureOf(snap: RunSnapshot): number | null {
+  const s = snap.state;
+  return s.phase.kind !== "decision" ? null : s.arrival?.how === "rebound" ? TEMPO.BUILD_MAX : buildOf(s.arrival);
+}
+
+/** Far enough from 1 to be worth a word. ASSUMPTION — tune. */
+const WHY = { UP: 1.2, DOWN: 0.8, SCREEN: 1 } as const;
+/** Why the best shot on the board is as good or bad as it is: the engine's own factors, in words. null with nothing to say. O(C). */
+export function shotRead(snap: RunSnapshot, shot: ShotOption | null): string | null {
+  const shots = groupOptions(snap.options).shoot, top = best(shots.filter((o) => shot === null || o.call.option === shot)) ?? best(shots);
+  if (top === null) return null;
+  const f = (k: string): number => top.breakdown[k] ?? 1;
+  const good = [...(f("whyGoalie") >= WHY.UP ? ["goalie" as const] : []), ...(f("whyScreen") > WHY.SCREEN ? ["screen" as const] : [])];
+  const bad = [...(f("whyGoalie") < WHY.UP ? ["set" as const] : []), ...(f("whyCrowd") <= WHY.DOWN ? ["crowd" as const] : []), ...(f("whyAngle") <= WHY.DOWN ? ["angle" as const] : [])];
+  const list = (keys: readonly (typeof good[number] | typeof bad[number])[]): string => keys.map((k) => fillCopy(`bench.why.${k}`)).join(", ");
+  const parts = [...(good.length === 0 ? [] : [fillCopy("bench.why.for", { list: list(good) })]), ...(bad.length === 0 ? [] : [fillCopy("bench.why.against", { list: list(bad) })])];
+  return parts.length === 0 ? null : parts.join(" ");
+}
+
 /** A passer's best move is usually obvious from the goalie: these are the engine's own lateness, in words. ASSUMPTION — tune. */
 const LATE = { BEATEN: 0.45, BEHIND: 0.2 } as const;
 
@@ -226,6 +298,7 @@ export function benchRead(snap: RunSnapshot): string {
   if (lastShot(snap)) return fillCopy("bench.read.last");
   if (s.goalie.late >= LATE.BEATEN) return fillCopy(s.arrival?.how === "rebound" ? "bench.read.rebound" : "bench.read.beaten");
   if (s.goalie.late >= LATE.BEHIND) return fillCopy("bench.read.behind");
+  if (s.puck.x > NET.x + 1) return fillCopy("bench.read.low");
   return fillCopy(`bench.read.set.${killStyleOf(snap.input)}`);
 }
 

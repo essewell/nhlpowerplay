@@ -52,6 +52,15 @@ export function project(v: View, x: number, y: number, z = 0): Projected {
   return { x: v.vp.w / 2 + dot(d, v.right) * s, y: v.vp.h / 2 - dot(d, v.up) * s, s };
 }
 
+/** The ice under a point on the screen, or null above the horizon. The inverse of project at z = 0. */
+export function unproject(v: View, px: number, py: number): { x: number; y: number } | null {
+  const a = (px - v.vp.w / 2) / v.focal, b = (v.vp.h / 2 - py) / v.focal;
+  const down = v.fwd.z + v.right.z * a + v.up.z * b;
+  if (down >= 0) return null;
+  const k = -v.cam.pos.z / down;
+  return { x: v.cam.pos.x + (v.fwd.x + v.right.x * a + v.up.x * b) * k, y: v.cam.pos.y + (v.fwd.y + v.right.y * a + v.up.y * b) * k };
+}
+
 /** Depth along the view direction (ft); larger is farther. Painter's order for sprites. */
 export const depthOf = (v: View, x: number, y: number, z = 0): number =>
   dot({ x: x - v.cam.pos.x, y: y - v.cam.pos.y, z: z - v.cam.pos.z }, v.fwd);

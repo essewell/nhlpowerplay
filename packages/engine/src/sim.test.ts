@@ -391,7 +391,7 @@ test("applyCall: pass success hands the puck to the receiver", () => {
   assert.deepEqual(out.puck, spotPos("half_wall_left"));
   assert.equal(out.phase.kind, "decision");
 });
-test("applyCall: skate success moves the carrier, nobody else, and lets the kill get set", () => {
+test("applyCall: skate success moves the carrier, nobody else, and the kill comes along a step behind", () => {
   const input = fiveOnFour();
   const from = idOn(input, "point_middle");
   const before = decisionState(input, from, OFF_PASS);
@@ -401,8 +401,8 @@ test("applyCall: skate success moves the carrier, nobody else, and lets the kill
   });
   assert.equal(out.ppSpots.find((x) => x.id === from)?.spot, "circle_top_left");
   assert.deepEqual(out.ppSpots.filter((x) => x.id !== from), before.ppSpots.filter((x) => x.id !== from));
-  assert.equal(out.arrival, null);
-  assert.equal(out.goalie.late, 0);
+  assert.equal(out.arrival?.how, "carry");
+  assert.ok(out.goalie.late < before.goalie.late || before.goalie.late === 0);
   assert.equal(out.phase.kind, "decision");
 });
 
@@ -896,8 +896,8 @@ test("initRun edge: base rates must cover every option at every reachable distan
   isErr(initRun({ ...i, rates: [] }), /base-rate/);
   // net_front (5 ft) is in bucket 0
   isErr(initRun({ ...i, rates: synthRates().filter((r) => r.dist_bucket !== 0) }), /base-rate/);
-  // no OZ spot is 64+ ft from the net, so bucket 5 is never needed
-  val(initRun({ ...i, rates: synthRates().filter((r) => r.dist_bucket !== 5) }));
+  // a drawn line can end by the boards at the blue line, 76 ft out
+  isErr(initRun({ ...i, rates: synthRates().filter((r) => r.dist_bucket !== 5) }), /base-rate/);
 });
 
 // ================================================================== shot split breakdown
@@ -926,7 +926,7 @@ test("arrival: a completed pass records where it came from; the goalie and the b
     const s = val(applyCall(decisionState(input, from, { rng }), input, { type: "pass", to }, 0));
     return s.carrier.kind === "pp" && s.carrier.id === to ? s : null;
   });
-  assert.deepEqual(out.arrival, { from: spotPos("half_wall_left"), how: "pass" });
+  assert.deepEqual(out.arrival, { from: spotPos("half_wall_left"), how: "pass", n: 1 });
   assert.equal(out.goalie.late, 1, "wall to wall beats him completely");
   assert.ok(out.goalie.y > 0, "still on the side the puck came from");
   assert.notDeepEqual(out.pkPos, val(pkPositions(out.puck, 4, "box")));

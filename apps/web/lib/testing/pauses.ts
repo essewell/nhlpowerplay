@@ -4,9 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { mulberry32 } from "@powerplay/engine/modes.ts";
-import { applyCall, initRun, legalCalls } from "@powerplay/engine/sim.ts";
+import { applyCall, drawnOptions, initRun, legalCalls } from "@powerplay/engine/sim.ts";
 import { ALL_FIXTURES, FORMATION_FIXTURES } from "@powerplay/engine/sim-fixtures.ts";
-import type { CallOption, RunInput, RunState } from "@powerplay/engine/sim-types.ts";
+import { MOVE } from "@powerplay/engine/constants.ts";
+import { posOf } from "@powerplay/engine/formation.ts";
+import { tidyLine } from "@powerplay/engine/path.ts";
+import type { Call, CallOption, MoveLine, RunInput, RunState } from "@powerplay/engine/sim-types.ts";
 import type { RunSnapshot } from "../contracts.ts";
 
 const MACHINE_STATE = {
@@ -32,6 +35,24 @@ export function snapshotOf(input: RunInput, state: RunState, options: CallOption
     review: null, busy: false,
     ...over,
   };
+}
+
+/** A play somebody might draw at this pause: one to all of the men, bent lines, half the time with something to do at the end. null outside the zone. */
+export function drawnPlay(state: RunState, input: RunInput, rng: () => number): Call | null {
+  const c = state.carrier;
+  if (state.phase.kind !== "decision" || c.kind !== "pp") return null;
+  const lines: MoveLine[] = [];
+  for (const x of state.ppSpots) {
+    if (rng() < 0.4 && lines.length > 0) continue;
+    const from = posOf(x), turn = { x: from.x + (rng() - 0.4) * 40, y: from.y + (rng() - 0.5) * 50 };
+    const path = tidyLine(from, [turn, { x: turn.x + (rng() - 0.3) * 40, y: turn.y + (rng() - 0.5) * 60 }], x.id === c.id ? MOVE.CARRY_MAX_FT : MOVE.FREE_MAX_FT);
+    if (path.length > 0) lines.push({ id: x.id, path });
+  }
+  if (lines.length === 0) return null;
+  const d = drawnOptions(state, input, lines);
+  assert.ok(d.ok, d.ok ? "" : d.error);
+  const all = [d.value.keep, ...d.value.then];
+  return (rng() < 0.5 ? d.value.keep : all[Math.floor(rng() * all.length)] ?? d.value.keep).call;
 }
 
 const RUNS_PER_FIXTURE = 4;

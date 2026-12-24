@@ -7,7 +7,7 @@ import type { Cue, PlayOptions } from "../sound/index.ts";
 import { makeView, mixCamera, type Camera, type View, type Viewport } from "./camera.ts";
 import type { Timeline } from "./choreo.ts";
 import type { Ctx } from "./paint.ts";
-import { paintAction, paintTable, type Scene } from "./scene.ts";
+import { paintAction, paintTable, type DrawnPlay, type Scene } from "./scene.ts";
 import { cameraFor, type Station } from "./stations.ts";
 import { ease } from "./track.ts";
 
@@ -45,6 +45,8 @@ export class StagePlayer {
   private clock = 0;
   private scene: Scene | null = null;
   private carrierId: number | null = null;
+  /** The play being drawn over the pause on screen. */
+  private drawn: DrawnPlay | null = null;
   private station: Station = { at: "bench" };
   private from: { cam: Camera; aim: number } | null = null;
   /** Where the last shot is lined up from. */
@@ -99,6 +101,9 @@ export class StagePlayer {
     this.carrierId = carrierId;
     this.go(station, ms);
   }
+
+  /** Show a play being drawn, or take it off the ice. */
+  draw(play: DrawnPlay | null): void { this.drawn = play; }
 
   go(station: Station, ms: number): void {
     this.from = ms <= 1 || this.reduced ? null : { cam: this.camera(), aim: this.aim() };
@@ -201,7 +206,7 @@ export class StagePlayer {
   private now(): Scene | null {
     const r = this.run;
     if (r !== null) return this.reduced && !r.replaying ? r.tl.sample(r.tl.result + 80) : r.tl.sample(r.t);
-    const s = this.scene;
+    const s = this.scene === null || this.drawn === null ? this.scene : { ...this.scene, play: this.drawn };
     if (s === null || this.reduced) return s;
     // Waiting: the man with the puck stickhandles, everyone shifts their weight.
     const w = this.clock / 1000;

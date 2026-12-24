@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import type { RunState } from "@powerplay/engine/sim-types.ts";
 import { applyCall } from "@powerplay/engine/sim.ts";
 import { pauses } from "../testing/pauses.ts";
-import { choreograph, stillScene, type ChoreoOpts, type Timeline } from "./choreo.ts";
+import { killStyleOf } from "@powerplay/engine/tempo.ts";
+import { choreograph, stillScene, type StillOpts, type Timeline } from "./choreo.ts";
 import { PLAIN } from "./kits.ts";
 import { StagePlayer } from "./player.ts";
 
 const FRAME_MS = 16;
-const OPTS: ChoreoOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
+const OPTS: StillOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
 const real = new Map<string, unknown>();
 let queue: FrameRequestCallback[] = [];
 let now = 0;
@@ -42,7 +43,7 @@ function timeline(goal: boolean): { tl: Timeline; prev: RunState } {
     if (goal !== (o.call.type === "shoot")) continue;
     const r = applyCall(snap.state, snap.input, o.call, snap.state.callCount);
     if (!r.ok || (r.value.score.pp > snap.state.score.pp) !== goal) continue;
-    return { prev: snap.state, tl: choreograph(snap.state, r.value, r.value.log.slice(snap.state.log.length), OPTS) };
+    return { prev: snap.state, tl: choreograph(snap.state, r.value, r.value.log.slice(snap.state.log.length), { ...OPTS, kill: killStyleOf(snap.input) }) };
   }
   return assert.fail("no such call in the fuzzed runs");
 }

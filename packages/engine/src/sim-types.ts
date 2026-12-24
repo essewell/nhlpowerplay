@@ -47,9 +47,11 @@ export type Carrier = { kind: "pp"; id: number } | { kind: "pk" } | { kind: "loo
 /**
  * How the carrier just got the puck, or null once the kill is set again (after a skate, a faceoff win, a
  * set-up or a regroup). pass: `from` is the passer's position. rebound: a puck won within
- * TEMPO.TIGHT_FT of the net; `from` is the net.
+ * TEMPO.TIGHT_FT of the net; `from` is the net. carry: he skated here himself; `from` is where the kill still thinks he is.
+ * rim: round the boards from `from`. `n`: how many moves in a row the kill has been chasing, 1 to TEMPO.BUILD_MAX
+ * (absent = 1); it goes back to nothing when the puck is lost or play stops.
  */
-export type Arrival = { from: Vec2; how: "pass" | "rebound" } | null;
+export type Arrival = { from: Vec2; how: "pass" | "rebound" | "carry" | "rim"; n?: number } | null;
 /** y: where the goalie stands across the crease (ft, + = attackers' left). late: 0 = set, 1 = fully beaten by the last pass. */
 export interface GoalieState { y: number; late: number }
 export type EndReason = "pp_expired" | "sh_goal" | "cleared_out" | "game_end";
@@ -108,9 +110,22 @@ export interface RunInput {
   };
 }
 
-export type Call =
+/** Whole feet, [x, y]. */
+export type Pt = readonly [number, number];
+/** Where one man skates, corner by corner, starting from where he stands. */
+export interface MoveLine { id: number; path: readonly Pt[] }
+/** What the man with the puck does the moment he is there. */
+export type Then =
   | { type: "pass"; to: number }
+  | { type: "one_timer"; to: number; corner: Corner }
+  | { type: "shoot"; option: ShotOption; corner: Corner };
+
+export type Call =
+  /** `rim`: round the boards behind the net instead of straight at him. */
+  | { type: "pass"; to: number; rim?: true }
   | { type: "skate"; to: SpotName }
+  /** Drawn play: every line is skated at the same time, then `then`. */
+  | { type: "move"; lines: readonly MoveLine[]; then?: Then }
   | { type: "shoot"; option: ShotOption; corner: Corner }
   | { type: "set_play"; id: SetPlayId }
   /** `formation` applies if the PP wins an offensive-zone draw; omitted = keep the current one. */
@@ -131,6 +146,8 @@ export type Call =
  *            it (only when the PK does)
  *   shooterId  on draw:block, draw:shot, save, miss and PP goals
  *   spot     on draw:pass of a set play: the spot the receiver shoots from
+ *   skaterId, held   on draw:skate: the man with the puck; held = he stood still while the others moved
+ *   rim      on draw:pass: it goes round the boards (x, y: where it is loose when he does not get it)
  */
 export interface RunEvent {
   i: number;
@@ -158,7 +175,8 @@ export interface RunState {
   puck: Vec2;
   carrier: Carrier;
   /** PP skater positions are named OZ_SPOTS. */
-  ppSpots: { id: number; spot: SpotName }[];
+  /** `spot` is where he stands by name. `at` (whole feet) only when a drawn line left him somewhere else: then `spot` is the nearest free name. */
+  ppSpots: { id: number; spot: SpotName; at?: Vec2 }[];
   /** Defender positions (PK templates by kill style, trailing the last pass; deterministic). */
   pkPos: Vec2[];
   arrival: Arrival;
@@ -206,4 +224,5 @@ export interface CallOption {
  *   applyCall(state, input, call, callIndex): Result<RunState>   resolves the call, then auto-plays to the next pause
  *   autoPlay(state, input, policy, maxCalls): Result<RunState>   policy: (options, state) => Call
  *   replay(input, calls): Result<RunState>
+ *   drawnOptions(state, input, lines): Result<{ play, keep, then }>   a drawn play and what he can do at the end of it
  */

@@ -10,6 +10,7 @@ import { createDataSource, V1_LOAD_OPTS } from "../data.ts";
 import { reportFor } from "../grade/review.ts";
 import { FORMATIONS } from "../play/formations.ts";
 import { RUN_VERSION, type StoredRun } from "../run/persistence.ts";
+import { drawnPlay } from "../testing/pauses.ts";
 import { roundLoss } from "./score.ts";
 import { handleBoard, MAX_BODY_BYTES, type BoardDeps } from "./server.ts";
 import { memoryStore, pickStore, POSTS_PER_CONNECTION, supabaseStore, type BoardStore } from "./store.ts";
@@ -42,7 +43,12 @@ async function played(n: number, salt = 0): Promise<{ run: StoredRun; percentile
   const { input } = loaded.value.loaded, first = initRun(input);
   assert.ok(first.ok);
   const calls: Call[] = [];
-  const end = autoPlay(first.value, input, (options) => { const c = options[Math.floor(rng() * options.length)]!.call; calls.push(c); return c; }, MAX_CALLS_PER_RUN);
+  const end = autoPlay(first.value, input, (options, state) => {
+    // Every third touch is a play somebody drew.
+    const c = (calls.length % 3 === 1 ? drawnPlay(state, input, rng) : null) ?? options[Math.floor(rng() * options.length)]!.call;
+    calls.push(c);
+    return c;
+  }, MAX_CALLS_PER_RUN);
   assert.ok(end.ok);
   const report = reportFor(input, calls);
   assert.ok(report.ok);
@@ -77,6 +83,12 @@ test("a run the server cannot vouch for is refused, whatever it claims", async (
   assert.equal(await go({ ...one.run, calls: one.run.calls.slice(0, -1) }), "400 run", "not finished");
   assert.equal(await go({ ...one.run, calls: [...one.run.calls, one.run.calls[0]] }), "400 run", "calls after the end");
   assert.equal(await go({ ...one.run, calls: [{ type: "shoot", corner: "nowhere" }] }), "400 run", "a call nobody was offered");
+  const drawn = one.run.calls.findIndex((c) => c.type === "move"), play = one.run.calls[drawn];
+  assert.ok(play?.type === "move" && play.lines[0] !== undefined, "the run has a drawn play in it");
+  for (const path of [[[89, 0]], [[200, 0]], [[60.5, 1]], [], "x", Array.from({ length: 500 }, () => [60, 1])]) {
+    const forged: unknown = { ...play, lines: [{ id: play.lines[0].id, path }] };
+    assert.equal(await go({ ...one.run, calls: one.run.calls.map((c, i): unknown => (i === drawn ? forged : c)) }), "400 run", `a line nobody can skate: ${JSON.stringify(path).slice(0, 30)}`);
+  }
   assert.equal(await go({ ...one.run, calls: [] }), "400 run");
   assert.equal(await go({ ...one.run, seed: one.run.seed + 1 }), "400 run", "a luckier seed");
   assert.equal(await go({ ...one.run, scenarioId: schedule[1]!.scenario_id }), "400 run", "an easier power play");

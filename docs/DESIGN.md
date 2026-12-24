@@ -35,7 +35,7 @@ very few panels.
   one sentence that separates the calls from the bounce, the real bench, then the film room.
 - **Leaderboard**: a league table on one sunk plate. Your row is painted yellow, the leader's is set larger, the lamp marks
   a bench that scored. On Results it is the top five beside the name field.
-- **Film room**: the rink at the pause you select, your call as a solid yellow line, the better one dashed green. It
+- **Film room**: the rink at the pause you select, your call as a solid yellow line (every line of a drawn play), the better one dashed green. It
   opens on the call that cost the most. Arrow keys, Home and End move through the calls.
 - **Text pages**: title on the boards, one column, no cards.
 

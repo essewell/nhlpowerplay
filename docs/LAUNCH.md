@@ -38,6 +38,8 @@ can be static or use the Next.js runtime, whichever the app session's build need
 - **Floods:** 20 posts a day from one connection, counted by a keyed hash that is wiped later.
 - **States:** no settings: the board says it isn't up yet and Results doesn't mention it. Previews and branch
   deploys: a practice board in the server's memory, whatever settings they see. Production with both settings: the real one. Setting it up: `supabase/README.md`.
+- **Version 4 (drawn plays, 2026-12-24):** scores already on the board stay as they were posted and are never scored again;
+  a half-finished run from version 3 starts fresh.
 - **After launch:** a change to the engine or the ratings needs `RUN_VERSION`, as before. Players on a page from before the
   deploy are told their run can't be scored any more.
 

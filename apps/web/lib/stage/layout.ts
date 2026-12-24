@@ -1,10 +1,12 @@
 /**
- * Where everybody stands at a pause. The engine places men on named spots in the offensive zone; for a draw or a
- * rush it only knows the situation, so those line-ups are ours (illustrative, not engine facts).
+ * Where everybody stands at a pause. In the offensive zone the engine places the men, on a named spot or where a drawn
+ * line left them; for a draw or a rush it only knows the situation, so those line-ups are ours (illustrative, not engine facts).
  * Pure. O(skaters) per call. Coordinates: engine feet.
  */
 import { FACEOFF_DOTS, OZ_SPOTS, type SpotName } from "@powerplay/engine/constants.ts";
+import type { PpSpot } from "@powerplay/engine/formation.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
+import { toIce } from "@powerplay/engine/path.ts";
 import type { RunState } from "@powerplay/engine/sim-types.ts";
 
 export interface Layout {
@@ -32,9 +34,12 @@ export const RUSH_KILL = [{ x: 33, y: 9 }, { x: 33, y: -9 }, { x: 47, y: 17 }, {
 export const spotFeet = (spot: SpotName): Vec2 => {
   const p = OZ_SPOTS[spot];
   if (spot === "net_front") return { x: p.x - 1, y: NET_FRONT_SIDE_FT };
-  // Keep big tin men off the boards they would otherwise stand inside.
-  return { x: p.x, y: Math.max(-35, Math.min(35, p.y)) };
+  return offBoards(p);
 };
+/** Keep big tin men off the boards they would otherwise stand inside. */
+const offBoards = (p: Vec2): Vec2 => ({ x: p.x, y: Math.max(-35, Math.min(35, p.y)) });
+/** Where one of your men stands in the zone. */
+export const manFeet = (x: PpSpot): Vec2 => (x.at === undefined ? spotFeet(x.spot) : offBoards(x.at));
 
 /** Shooting side by where he stands: the blade opens to the middle. True = blade to screen left when seen from behind. */
 export const bladeLeft = (p: Vec2): boolean => p.y < -1;
@@ -66,7 +71,7 @@ export function layoutOf(s: Pick<RunState, "phase" | "ppSpots" | "pkPos" | "carr
       goalie, puck: holder === undefined ? { x: 0, y: 0 } : bladeAt(holder), carrier, up: "rush",
     };
   }
-  const men = new Map(s.ppSpots.map((x) => [x.id, spotFeet(x.spot)] as const));
+  const men = new Map(s.ppSpots.map((x) => [x.id, manFeet(x)] as const));
   const holder = carrier === null ? undefined : men.get(carrier);
   return {
     men, kill: clearOf(s.pkPos.map((p) => ({ x: p.x, y: p.y })), [...men.values()]),
@@ -87,6 +92,6 @@ function clearOf(kill: Vec2[], men: readonly Vec2[]): Vec2[] {
         p = { x: m.x + ux * MIN_GAP_FT, y: m.y + uy * MIN_GAP_FT };
       }
     }
-    return { x: Math.min(90, p.x), y: Math.max(-38, Math.min(38, p.y)) };
+    return toIce({ x: p.x, y: Math.max(-38, Math.min(38, p.y)) });
   });
 }

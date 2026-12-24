@@ -19,7 +19,7 @@ export interface GroupedOptions {
   breakout: OptionOf<"breakout">[];
 }
 
-/** Split options by call type, keeping the engine's order. O(C). */
+/** Split options by call type, keeping the engine's order. Drawn plays are never listed: draw.ts prices them as they are drawn. O(C). */
 export function groupOptions(options: readonly CallOption[]): GroupedOptions {
   const g: GroupedOptions = { pass: [], skate: [], shoot: [], setPlay: [], faceoff: [], zoneEntry: [], breakout: [] };
   for (const o of options) {

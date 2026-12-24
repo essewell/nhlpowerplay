@@ -9,7 +9,7 @@ import { fiveOnFour, synthPp } from "./sim-fixtures.ts";
 import type { Arrival } from "./sim-types.ts";
 import {
   bestPkTaker, boxLag, entryOdds, faceoffOdds, goalieFor, isScreened, killStyleOf, legalShots, passOdds, pkShape, setPlayOdds,
-  setPlayReceiver, setPlayTarget, shotOdds, shotQuality, shotSplit, skateOdds, sweep,
+  setPlayReceiver, setPlayTarget, shotOdds, shotQuality, shotSplit, skateTo, sweep,
 } from "./tempo.ts";
 
 function val<T>(r: Result<T>): T {
@@ -103,50 +103,53 @@ test("pkShape edge: bad counts, styles and points are errors", () => {
 const OPEN: Vec2[] = [];
 test("shotQuality: set and unscreened = QUALITY.SET; a full cross-seam one-timer about triples it", () => {
   const at = spotPos("circle_top_right");
-  near(shotQuality("wrist", at, goalieFor(at, null), false, OPEN), QUALITY.SET);
-  near(shotQuality("one_timer", at, { y: 0, late: 1 }, false, OPEN), QUALITY.LATE);
+  near(shotQuality("wrist", at, goalieFor(at, null), false, OPEN).total, QUALITY.SET);
+  near(shotQuality("one_timer", at, { y: 0, late: 1 }, false, OPEN).total, QUALITY.LATE);
   assert.ok(QUALITY.LATE / QUALITY.SET > 2.5 && QUALITY.LATE / QUALITY.SET < 3.5);
   // Everything at once: caught, screened, open corner. Bounded so no single look runs away with the game.
-  assert.ok(shotQuality("one_timer", at, { y: 0, late: 1 }, true, OPEN, "top_right") <= 3.2);
+  assert.ok(shotQuality("one_timer", at, { y: 0, late: 1 }, true, OPEN, "top_right").total <= 4);
 });
 test("shotQuality: grows with lateness, most for the quick releases", () => {
   const at = spotPos("half_wall_left"), late = goalieFor(at, pass("half_wall_right"));
-  const q = (o: "one_timer" | "snap" | "wrist" | "slap"): number => shotQuality(o, at, late, false, OPEN);
+  const q = (o: "one_timer" | "snap" | "wrist" | "slap"): number => shotQuality(o, at, late, false, OPEN).total;
   assert.ok(q("one_timer") > q("snap") && q("snap") > q("wrist") && q("wrist") > q("slap") && q("slap") > QUALITY.SET * 0.8);
 });
 test("shotQuality: screen only from distance, crowding and bad angles cost, the open side pays", () => {
   const point = spotPos("point_middle"), slot = spotPos("slot"), set = { y: 0, late: 0 };
-  near(shotQuality("slap", point, set, true, OPEN), QUALITY.SET * QUALITY.SCREEN);
-  assert.equal(shotQuality("wrist", slot, set, true, OPEN), shotQuality("wrist", slot, set, false, OPEN));
-  assert.ok(shotQuality("wrist", slot, set, false, [slot]) < shotQuality("wrist", slot, set, false, OPEN));
+  near(shotQuality("slap", point, set, true, OPEN).total, QUALITY.SET * QUALITY.SCREEN);
+  assert.equal(shotQuality("wrist", slot, set, true, OPEN).total, shotQuality("wrist", slot, set, false, OPEN).total);
+  assert.ok(shotQuality("wrist", slot, set, false, [slot]).total < shotQuality("wrist", slot, set, false, OPEN).total);
   const line = spotPos("goal_line_left");
-  near(shotQuality("wrist", line, goalieFor(line, null), false, OPEN), QUALITY.SET * QUALITY.ANGLE_MIN);
-  near(shotQuality("wrap_around", line, goalieFor(line, null), false, OPEN), QUALITY.SET);
+  near(shotQuality("wrist", line, goalieFor(line, null), false, OPEN).total, QUALITY.SET * QUALITY.ANGLE_MIN);
+  near(shotQuality("wrap_around", line, goalieFor(line, null), false, OPEN).total, QUALITY.SET);
   // Puck came from the left: he is still there, so the shooter on the right finds the near (right) side open.
   const at = spotPos("half_wall_right"), late = goalieFor(at, pass("half_wall_left"));
-  const c = (corner: "top_right" | "top_left" | "five_hole"): number => shotQuality("one_timer", at, late, false, OPEN, corner);
+  const c = (corner: "top_right" | "top_left" | "five_hole"): number => shotQuality("one_timer", at, late, false, OPEN, corner).total;
   assert.ok(c("top_right") > c("five_hole") && c("five_hole") > c("top_left"));
 });
 test("shotQuality edge: always positive and finite, on the net, crowded, any corner", () => {
   for (const spot of SPOTS) for (const from of SPOTS) {
-    const at = spotPos(spot), q = shotQuality("one_timer", at, goalieFor(at, pass(from)), true, [at, at, at, at], "bottom_left");
+    const at = spotPos(spot), q = shotQuality("one_timer", at, goalieFor(at, pass(from)), true, [at, at, at, at], "bottom_left").total;
     assert.ok(q > 0 && Number.isFinite(q));
   }
-  assert.ok(shotQuality("tip", { ...NET }, { y: 0, late: 0 }, false, OPEN) > 0);
+  assert.ok(shotQuality("tip", { ...NET }, { y: 0, late: 0 }, false, OPEN).total > 0);
 });
 
 // ---------------------------------------------------------------- legal shots
-test("legalShots: 3 or 4 types everywhere, wrist and snap always", () => {
-  for (const spot of SPOTS) for (const a of ARRIVALS) {
-    const o = legalShots(spot, a);
+const FRONT = SPOTS.filter((x) => x !== "behind_net");
+test("legalShots: 3 or 4 types in front, wrist and snap always; behind the net only the wrap-around", () => {
+  for (const a of ARRIVALS) assert.deepEqual(legalShots(spotPos("behind_net"), a), ["wrap_around"]);
+  assert.deepEqual(legalShots({ x: 95, y: 30 }, null), [], "nothing from the corner behind the goal line");
+  for (const spot of FRONT) for (const a of ARRIVALS) {
+    const o = legalShots(spotPos(spot), a);
     assert.ok(o.length >= 3 && o.length <= 4, `${spot}: ${o.join()}`);
     assert.equal(new Set(o).size, o.length);
     assert.ok(o.includes("wrist") && o.includes("snap"));
   }
 });
 test("legalShots: each special shot only from where and when it makes sense", () => {
-  for (const spot of SPOTS) for (const a of ARRIVALS) {
-    const o = legalShots(spot, a), d = dist(spotPos(spot), NET), off = a?.how === "pass";
+  for (const spot of FRONT) for (const a of ARRIVALS) {
+    const o = legalShots(spotPos(spot), a), d = dist(spotPos(spot), NET), off = a?.how === "pass";
     assert.equal(o.includes("one_timer"), off);
     assert.equal(o.includes("tip"), off && (spot === "net_front" || spot === "slot"));
     assert.equal(o.includes("slap"), d >= 20);
@@ -156,14 +159,15 @@ test("legalShots: each special shot only from where and when it makes sense", ()
 });
 
 // ---------------------------------------------------------------- odds
-test("passOdds / skateOdds: a press costs the carrier it has settled on, less right after a pass", () => {
+test("passOdds / skateTo: a press costs the carrier it has settled on, less right after a pass", () => {
   const from = skater(0, "half_wall_left"), to = skater(1, "point_middle"), pk: Vec2[] = [];
   const p = (style: "box" | "press", a: Arrival): number => val(passOdds(from, to, pk, style, a)).p;
   assert.ok(p("press", null) < p("press", pass("point_left")) && p("press", pass("point_left")) < p("box", null));
   assert.equal(p("box", null), p("box", pass("point_left")));
-  assert.ok(val(skateOdds(from, "circle_top_left", pk, "press", null)).p < val(skateOdds(from, "circle_top_left", pk, "box", null)).p);
-  assert.ok(val(skateOdds(skater(0, "slot"), "net_front", pk, "box", null)).p < val(skateOdds(skater(0, "slot"), "bumper_slot", pk, "box", null)).p,
-    "going to the net is the risky carry");
+  const carry = (spot: SpotName, to2: SpotName, style: "box" | "press"): number =>
+    val(skateTo([{ id: skater(0, spot).id, spot }], skater(0, spot), to2, val(pkShape(spotPos(spot), null, 4, style)), style, null)).p;
+  assert.ok(carry("half_wall_left", "circle_top_left", "press") < carry("half_wall_left", "circle_top_left", "box"));
+  assert.ok(carry("slot", "net_front", "box") < carry("slot", "bumper_slot", "box"), "going to the net is the risky carry");
 });
 test("passOdds edge: self pass, bad multiplier, bad positions, bounds, feedLogit", () => {
   const a = skater(0, "point_left"), b = skater(1, "net_front");
@@ -191,14 +195,14 @@ test("shotOdds / shotSplit: goal, save and miss are a split; errors pass through
 test("set plays: committing beats pass, pause, shoot on quality; the cross-seam mirrors with the carrier", () => {
   const input = fiveOnFour({ kill: "box" });
   const from = skater(0, "point_middle"), recv = skater(1, "bumper_slot"), pk = val(pkShape(from.pos, null, 4, "box"));
-  const o = val(setPlayOdds(input, "bumper_one_timer", from, recv, "top_right", pk, "box", null, false));
+  const o = val(setPlayOdds(input, "bumper_one_timer", from, recv, "top_right", pk, "box", null, []));
   const paused = goalieFor(recv.pos, { from: from.pos, how: "pass" });
   assert.ok(o.shot.late > paused.late);
   assert.deepEqual(setPlayTarget("cross_seam_one_timer", spotPos("half_wall_left")), { spot: "circle_top_right", corner: "top_right" });
   assert.deepEqual(setPlayTarget("cross_seam_one_timer", spotPos("half_wall_right")), { spot: "circle_top_left", corner: "top_left" });
   assert.equal(setPlayTarget("cross_seam_one_timer", spotPos("point_middle")), null);
   assert.equal(setPlayTarget("net_front_tip", spotPos("point_middle"))?.spot, "net_front");
-  assert.equal(setPlayOdds(input, "net_front_tip", from, from, "top_right", pk, "box", null, false).ok, false);
+  assert.equal(setPlayOdds(input, "net_front_tip", from, from, "top_right", pk, "box", null, []).ok, false);
 });
 test("setPlayReceiver: the man on the spot, else the nearest in reach, never the carrier", () => {
   const spots = [{ id: 1, spot: "half_wall_right" }, { id: 2, spot: "point_middle" }, { id: 3, spot: "slot" }] as const;

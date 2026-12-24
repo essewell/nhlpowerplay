@@ -4,7 +4,7 @@
  * mistakes a slow answer for a new pause. Runs in the Playwright runner (node), not the browser.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
-import { applyCall, initRun, legalCalls } from "@powerplay/engine/sim.ts";
+import { applyCall, initRun, legalCalls, replay } from "@powerplay/engine/sim.ts";
 import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { Mode } from "../lib/contracts.ts";
 import { t } from "../lib/copy.ts";
@@ -12,6 +12,10 @@ import { V1_LOAD_OPTS } from "../lib/data.ts";
 import { boardFor, FRESH_SETUP, modeCounts, MODES4, type Mode4 } from "../lib/play/choices.ts";
 import { fillCopy } from "../lib/play/strings.ts";
 import { RUN_VERSION, STORAGE_KEYS, type StoredRun } from "../lib/run/persistence.ts";
+import { makeView, project } from "../lib/stage/camera.ts";
+import { stationFor } from "../lib/stage/choreo.ts";
+import { layoutOf } from "../lib/stage/layout.ts";
+import { cameraFor } from "../lib/stage/stations.ts";
 import { fixtureSource, SCENARIO_A } from "../lib/testing/fixtures.ts";
 import { snapshotOf } from "../lib/testing/pauses.ts";
 
@@ -110,6 +114,50 @@ export async function startDaily(page: Page): Promise<void> {
   await expect(startKey(page)).toHaveCount(0);
 }
 
+/** Make calls until the man with the puck has all four kinds to choose from. Returns how many it took. */
+export async function toDecision(page: Page): Promise<number> {
+  await startDaily(page);
+  for (let n = 0; ; n++) {
+    expect(await nextTurn(page), "a decision comes before the horn").toBe("call");
+    if (await isDecision(page)) return n;
+    await byDock(page, n);
+    await landed(page, "daily", n + 1);
+  }
+}
+
+/** Where your men stand on the page at this pause of the Daily, the man with the puck first. */
+export async function menOnPage(page: Page): Promise<{ id: number; x: number; y: number }[]> {
+  const run = await savedRun(page, "daily"), box = await rink(page).boundingBox();
+  if (run === null || box === null) throw new Error("no run on screen");
+  const loaded = await fixtureSource().runInput(run.scenarioId, { ...V1_LOAD_OPTS, formation: run.formation });
+  if (!loaded.ok) throw new Error(loaded.error);
+  const state = replay({ ...loaded.value.loaded.input, seed: run.seed }, run.calls);
+  if (!state.ok) throw new Error(state.error);
+  const l = layoutOf(state.value), vp = { w: box.width, h: box.height };
+  const view = makeView(cameraFor(stationFor(state.value, (l.carrier === null ? undefined : l.men.get(l.carrier)) ?? l.puck), vp), vp);
+  return [...l.men].map(([id, m]) => { const p = project(view, m.x, m.y); return { id, x: box.x + p.x, y: box.y + p.y }; })
+    .sort((a, b) => Number(b.id === l.carrier) - Number(a.id === l.carrier));
+}
+
+interface At { x: number; y: number }
+const DRAG_STEPS = 12;
+/** One finger down, along and up, as the browser itself would see it: it decides whether that scrolls the page. */
+export async function drawByThumb(page: Page, from: At, to: At): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", p?: At) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p === undefined ? [] : [{ x: p.x, y: p.y }] });
+  await send("touchStart", from);
+  for (let i = 1; i <= DRAG_STEPS; i++) await send("touchMove", { x: from.x + ((to.x - from.x) * i) / DRAG_STEPS, y: from.y + ((to.y - from.y) * i) / DRAG_STEPS });
+  await send("touchEnd");
+  await cdp.detach();
+}
+/** A point part of the way from a man to the middle of the zone: always ice he can skate to. */
+export async function inside(page: Page, p: At, share = 0.5): Promise<At> {
+  const box = await rink(page).boundingBox();
+  if (box === null) throw new Error("no rink");
+  return { x: p.x + (box.x + box.width / 2 - p.x) * share + 6, y: p.y + (box.y + box.height * 0.6 - p.y) * share + 6 };
+}
+export const drawnKey = (page: Page): Locator => page.locator('[data-call="drawn"]');
+
 /** Slow the table (not the page) right down, so a play stays on screen until something skips it. Call before goto. */
 export async function slowTable(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -139,6 +187,11 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
         await mode(p, m).click();
         await expect(p.locator("[data-tag]").first()).toBeVisible();
         await once(m);
+        if (m !== "skate") continue;
+        for (const man of (await menOnPage(p)).slice(0, 2)) await drawByThumb(p, man, await inside(p, man));
+        await expect(drawnKey(p)).toBeVisible();
+        await once("drawn");
+        await p.locator("[data-clear]").click();
       }
     } else await once(await dock(p).getByRole("heading", { level: 2 }).innerText());
     await byDock(p, n);
@@ -147,7 +200,7 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
     await once("playing");
   });
   await once("over");
-  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "playing", "over"]));
+  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "drawn", "playing", "over"]));
   return seen;
 }
 

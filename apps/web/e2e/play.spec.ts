@@ -1,10 +1,10 @@
 /** The play screen itself: what each key and tap does, a goal, the next Endless deal, and how it sits on each screen. */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { t } from "../lib/copy.ts";
 import { fillCopy } from "../lib/play/strings.ts";
 import {
-  byDock, calls, COLD_MS, dock, isDecision, isPlaying, landed, mode, nextTurn, overflow, resultsKey, resumeFrom, rink, RUN_TIMEOUT_MS,
-  runBeforeGoal, savedRun, skipKey, slowTable, startDaily, startKey, tour,
+  byDock, calls, COLD_MS, dock, isPlaying, landed, mode, nextTurn, overflow, resultsKey, resumeFrom, rink, RUN_TIMEOUT_MS,
+  runBeforeGoal, savedRun, skipKey, slowTable, startDaily, startKey, toDecision, tour,
 } from "./bench.ts";
 
 /** A slowed play lasts far longer than these, so one that ends sooner was skipped. */
@@ -12,17 +12,6 @@ const SKIPPED_MS = 5_000;
 const BETWEEN_SKIPS_MS = 1_000;
 
 test.beforeEach(() => { test.setTimeout(RUN_TIMEOUT_MS); });
-
-/** Make calls until the man with the puck has all four kinds to choose from. Returns how many it took. */
-async function toDecision(page: Page): Promise<number> {
-  await startDaily(page);
-  for (let n = 0; ; n++) {
-    expect(await nextTurn(page), "a decision comes before the horn").toBe("call");
-    if (await isDecision(page)) return n;
-    await byDock(page, n);
-    await landed(page, "daily", n + 1);
-  }
-}
 
 test("S opens the net, Escape goes back to Pass, and the ice shows the same calls as the dock", async ({ page }) => {
   await toDecision(page);
@@ -39,7 +28,7 @@ test("S opens the net, Escape goes back to Pass, and the ice shows the same call
 
 test("a tap on the man himself is a pass to him", async ({ page }) => {
   const n = await toDecision(page);
-  const tag = page.locator("[data-tag]").first();
+  const tag = page.locator('[data-tag]:not([data-tag^="rim"])').first();
   await expect(tag).toBeVisible();
   const box = await tag.boundingBox();
   if (box === null) throw new Error("the first tag has no box");

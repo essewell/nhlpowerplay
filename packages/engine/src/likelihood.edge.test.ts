@@ -7,11 +7,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   baseRate, dist, distanceBucket, laneThreat, passLikelihood, passSubtext, pct, shotLikelihood,
-  shotSubtext, skateLikelihood, skateSubtext, validPos, zoneFor,
+  shotSubtext, validPos, zoneFor,
   type BaseRateRow, type Corner, type Defender, type Goalie, type PassLikelihood, type ShotLikelihood,
-  type SkateLikelihood, type Skater,
+  type Skater,
 } from "./likelihood.ts";
-import { DISTANCE_BUCKETS_FT, MIN_BASE_SAMPLE, ZONE_FACTOR, type ShotOption, type SpotName } from "./constants.ts";
+import { DISTANCE_BUCKETS_FT, GOAL_CAP, MIN_BASE_SAMPLE, ZONE_FACTOR, type ShotOption } from "./constants.ts";
 
 // --- SYNTHETIC fixtures -------------------------------------------------------------------------
 const sk = (id: number, name: string, x: number, y: number, over: Partial<Skater> = {}): Skater => ({
@@ -262,23 +262,11 @@ test("passLikelihood edge: co-located passer and receiver (distinct ids) is fini
   assert.ok(r.ok && Number.isFinite(r.value.p) && r.value.distanceFt === 0);
 });
 
-test("skateLikelihood happy path: open ice to a named spot", () => {
-  const r = skateLikelihood(sk(1, "C", 40, 10), "slot", []);
-  assert.ok(r.ok && r.value.target === "slot" && r.value.p > 0.5);
-});
-
-test("skateLikelihood edge: NaN carrier, Infinity defender, unknown spot, NaN puckControl -> errors", () => {
-  assert.equal(skateLikelihood(sk(1, "C", NAN, 0), "slot", []).ok, false);
-  assert.equal(skateLikelihood(sk(1, "C", 40, 10), "slot", [{ pos: { x: -INF, y: 0 } }]).ok, false);
-  assert.equal(skateLikelihood(sk(1, "C", 40, 10), "toString" as SpotName, []).ok, false);
-  assert.equal(skateLikelihood(sk(1, "C", 40, 10, { puckControlMult: NAN }), "slot", []).ok, false);
-});
-
 test("shotLikelihood happy path: open shot from synthetic bucket 2", () => {
   const r = shotLikelihood(sk(1, "S", 64, 0), SYNTH_GOALIE_L, "wrist", "high_glove", [], SYNTH_RATES);
   assert.ok(r.ok);
   assert.equal(r.value.pBlocked, 0);
-  close(r.value.pGoal, 0.08 * ZONE_FACTOR.high_glove);
+  close(r.value.pGoal, GOAL_CAP * (1 - Math.exp((-0.08 * ZONE_FACTOR.high_glove) / GOAL_CAP))); // 25 ft is the middle of the bucket
 });
 
 test("shotLikelihood edge: NaN shooter / Infinity defender -> error", () => {
@@ -305,7 +293,6 @@ test("shotLikelihood edge: shooter exactly on the net is finite (zero-length lan
 test("likelihood determinism: identical inputs give identical results", () => {
   const defs: Defender[] = [{ pos: { x: 66, y: 3 } }];
   assert.deepEqual(passLikelihood(passer, receiver, defs), passLikelihood(passer, receiver, defs));
-  assert.deepEqual(skateLikelihood(passer, "slot", defs), skateLikelihood(passer, "slot", defs));
   assert.deepEqual(
     shotLikelihood(sk(1, "S", 64, 0), SYNTH_GOALIE_L, "wrist", "low_glove", defs, SYNTH_RATES),
     shotLikelihood(sk(1, "S", 64, 0), SYNTH_GOALIE_L, "wrist", "low_glove", defs, SYNTH_RATES),
@@ -314,7 +301,6 @@ test("likelihood determinism: identical inputs give identical results", () => {
 
 // --- subtexts -------------------------------------------------------------------------------------
 const passR = (p: number): PassLikelihood => ({ p, distanceFt: 10, laneThreat: 0, receiverThreat: 0 });
-const skateR = (p: number, target: SpotName): SkateLikelihood => ({ p, target, distanceFt: 10, pathThreat: 0 });
 const shotR = (pGoal: number, pBlocked: number, zone: ShotLikelihood["zone"]): ShotLikelihood =>
   ({ pGoal, pBlocked, pOnNet: 0.5, distanceFt: 20, zone });
 
@@ -327,17 +313,6 @@ test("passSubtext edge: tiny p, NaN p, empty name, unicode name", () => {
   assert.equal(passSubtext(passR(NAN), sk(2, "X", 0, 0)), "Pass to X · n/a connects");
   assert.equal(passSubtext(passR(1), sk(2, "", 0, 0)), "Pass to  · 100% connects");
   assert.equal(passSubtext(passR(0.5), sk(2, "Synthé Ünïcode", 0, 0)), "Pass to Synthé Ünïcode · 50% connects");
-});
-
-test("skateSubtext happy path: underscores become spaces", () => {
-  assert.equal(skateSubtext(skateR(0.9, "circle_top_left")), "Skate to circle top left · 90% keeps puck");
-});
-
-test("skateSubtext edge: single-word spot, out-of-range p, NaN p", () => {
-  assert.equal(skateSubtext(skateR(0.5, "slot")), "Skate to slot · 50% keeps puck");
-  assert.equal(skateSubtext(skateR(2, "net_front")), "Skate to net front · 100% keeps puck");
-  assert.equal(skateSubtext(skateR(-1, "net_front")), "Skate to net front · <1% keeps puck");
-  assert.equal(skateSubtext(skateR(NAN, "net_front")), "Skate to net front · n/a keeps puck");
 });
 
 test("shotSubtext happy path: option and zone formatting", () => {
