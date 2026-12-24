@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  baseRate, distanceBucket, laneThreat, passLikelihood, passSubtext, pct, shotLikelihood, skateLikelihood,
+  baseRate, distanceBucket, laneThreat, passLikelihood, passSubtext, pct, shotLikelihood,
   zoneFor, type BaseRateRow, type Goalie, type Skater,
 } from "./likelihood.ts";
 import { dailyScenario, EndlessQueue, fnv1a, mulberry32 } from "./modes.ts";
@@ -49,12 +49,6 @@ test("shot from slot beats shot from point; high glove beats low blocker", () =>
   assert.ok(slot.value.pGoal > low.value.pGoal);
 });
 
-test("skate to an open spot is likelier than into a defender", () => {
-  const c = sk(1, "C", 60, 25);
-  const open = skateLikelihood(c, "circle_top_left", []);
-  const crowded = skateLikelihood(c, "circle_top_left", [{ pos: OZ_SPOTS.circle_top_left }]);
-  assert.ok(open.ok && crowded.ok && open.value.p > crowded.value.p);
-});
 
 // --- edge cases (>= 5) ---------------------------------------------------------
 test("edge: pass to self is an error, not a number", () => {

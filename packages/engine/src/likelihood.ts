@@ -11,8 +11,8 @@
  * Complexity: each call is O(D) for D defenders (D <= 5), except baseRate which is O(R) rows.
  */
 import {
-  BLOCK, DISTANCE_BUCKETS_FT, GOAL_CAP, MIN_BASE_SAMPLE, NET, OZ_SPOTS, PASS, SHOT_OPTIONS, SKATE,
-  ZONE_ACCURACY, ZONE_FACTOR, type NetZone, type ShotOption, type SpotName,
+  BLOCK, DISTANCE_BUCKETS_FT, GOAL_CAP, LAST_MID_FT, MIN_BASE_SAMPLE, NET, PASS, SHOT_OPTIONS,
+  ZONE_ACCURACY, ZONE_FACTOR, type NetZone, type ShotOption,
 } from "./constants.ts";
 import { err, ok, type Result } from "./result.ts";
 
@@ -103,23 +103,6 @@ export function passLikelihood(passer: Skater, receiver: Skater, defenders: Defe
   return ok({ p: clamp(sigmoid(z), PASS.FLOOR, PASS.CAP), distanceFt: d, laneThreat: lane.value, receiverThreat: press });
 }
 
-export interface SkateLikelihood { p: number; target: SpotName; distanceFt: number; pathThreat: number }
-
-/** P(carrier reaches the named spot still controlling the puck). O(D). */
-export function skateLikelihood(carrier: Skater, target: SpotName, defenders: Defender[]): Result<SkateLikelihood> {
-  if (!Object.hasOwn(OZ_SPOTS, target)) return err(`unknown spot ${String(target)}`);
-  const to = OZ_SPOTS[target];
-  if (!validMult(carrier.puckControlMult)) return err(`invalid puckControlMult for ${carrier.name}`);
-  const bad = badPositions([carrier], defenders);
-  if (bad) return err(bad);
-  const d = dist(carrier.pos, to);
-  const lane = laneThreat(carrier.pos, to, defenders, SKATE.SIGMA_FT);
-  if (!lane.ok) return err(lane.error);
-  const threat = lane.value + nearestThreat(to, defenders, SKATE.SIGMA_FT);
-  const z = SKATE.B0 + SKATE.DIST_PER_FT * d + SKATE.THREAT * threat + SKATE.SKILL * Math.log(carrier.puckControlMult);
-  return ok({ p: clamp(sigmoid(z), SKATE.FLOOR, SKATE.CAP), target, distanceFt: d, pathThreat: threat });
-}
-
 /**
  * Index of the distance bucket containing d (buckets are [edge_i, edge_i+1)).
  * Distances past the last edge fall in the last bucket. Rejects NaN, infinite and negative. O(B).
@@ -144,6 +127,22 @@ export function baseRate(rows: BaseRateRow[], option: ShotOption, bucket: number
   if (attempts === 0) return err(`no base-rate data for bucket ${bucket}`);
   const goals = pool.reduce((n, r) => n + r.p_unblocked * r.attempts, 0);
   return ok(goals / attempts);
+}
+
+/** Middle of each distance bucket (ft), where its rate is taken to hold. The last is open-ended: 11 ft past its edge. */
+const BUCKET_MIDS = DISTANCE_BUCKETS_FT.slice(0, -1).map((edge, i, all) => (i === all.length - 1 ? edge + LAST_MID_FT : (edge + (all[i + 1] ?? edge)) / 2));
+/**
+ * League P(goal | unblocked) at exactly `d` feet: straight between the middles of the two nearest buckets, so a step
+ * on the ice never makes the chance jump. O(R).
+ */
+export function rateAt(rows: BaseRateRow[], option: ShotOption, d: number): Result<number> {
+  const b = distanceBucket(d);
+  if (!b.ok) return b;
+  const here = BUCKET_MIDS[b.value] ?? d, other = d < here ? b.value - 1 : b.value + 1, mid = BUCKET_MIDS[other];
+  const a = baseRate(rows, option, b.value);
+  if (!a.ok || mid === undefined) return a;
+  const z = baseRate(rows, option, other);
+  return z.ok ? ok(a.value + ((z.value - a.value) * (d - here)) / (mid - here)) : z;
 }
 
 /** Map a viewer-facing corner to glove/blocker using the goalie's catching hand. O(1). */
@@ -173,9 +172,7 @@ export function shotLikelihood(shooter: Skater, goalie: Goalie, option: ShotOpti
   const bad = badPositions([shooter], defenders);
   if (bad) return err(bad);
   const d = dist(shooter.pos, NET);
-  const bucket = distanceBucket(d);
-  if (!bucket.ok) return err(bucket.error);
-  const base = baseRate(rates, option, bucket.value);
+  const base = rateAt(rates, option, d);
   if (!base.ok) return err(base.error);
 
   let pass = 1;
@@ -189,8 +186,9 @@ export function shotLikelihood(shooter: Skater, goalie: Goalie, option: ShotOpti
     pass *= 1 - BLOCK.PER_DEFENDER * Math.exp(-((perp / BLOCK.SIGMA_FT) ** 2));
   }
   const pBlocked = 1 - pass;
-  const pGoalUnblocked = clamp(base.value * shooter.finishingMult * goalie.gaMult * ZONE_FACTOR[zone]
-    * SHOT_OPTIONS[option].releaseMult * quality, 0, GOAL_CAP);
+  // Bends toward GOAL_CAP instead of hitting it: small chances stay as they are, and no look is ever a sure thing.
+  const raw = base.value * shooter.finishingMult * goalie.gaMult * ZONE_FACTOR[zone] * SHOT_OPTIONS[option].releaseMult * quality;
+  const pGoalUnblocked = GOAL_CAP * (1 - Math.exp(-raw / GOAL_CAP));
   const pOnNet = clamp(shooter.accuracy * ZONE_ACCURACY[zone], 0, 1);
   return ok({ pGoal: (1 - pBlocked) * pGoalUnblocked, pBlocked, pOnNet, distanceFt: d, zone });
 }
@@ -202,6 +200,5 @@ export function pct(p: number): string {
   return v < 1 ? "<1%" : `${v}%`;
 }
 export const passSubtext = (r: PassLikelihood, to: Skater) => `Pass to ${to.name} · ${pct(r.p)} connects`;
-export const skateSubtext = (r: SkateLikelihood) => `Skate to ${r.target.replaceAll("_", " ")} · ${pct(r.p)} keeps puck`;
 export const shotSubtext = (r: ShotLikelihood, option: ShotOption) =>
   `${option.replaceAll("_", "-")} · ${r.zone.replaceAll("_", " ")} · ${pct(r.pGoal)} goal · ${pct(r.pBlocked)} blocked`;

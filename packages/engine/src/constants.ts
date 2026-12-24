@@ -33,6 +33,7 @@ export const OZ_SPOTS = {
   net_front: { x: 84, y: 0 },
   goal_line_left: { x: 89, y: 15 },
   goal_line_right: { x: 89, y: -15 },
+  behind_net: { x: 96, y: 0 },
 } as const;
 export type SpotName = keyof typeof OZ_SPOTS;
 
@@ -59,6 +60,46 @@ export const SKATE = {
   CAP: 0.98,
   FLOOR: 0.05,
 } as const;
+
+/**
+ * Rimming it: the puck goes round the end boards, behind the net, to a man on the other side. Sticks in the middle
+ * cannot touch it, but it is slow and the far man has to win it off the wall. ASSUMPTION — tune.
+ */
+export const RIM = {
+  B0: 1.75,
+  ARC_PER_FT: -0.005,
+  /** Per foot the receiver has to come over to the boards. */
+  REACH_PER_FT: -0.035,
+  PRESSURE: -0.9,
+  SKILL: 0.4,
+  PRESSURE_SIGMA_FT: 7,
+  /** Farthest from the boards he can be to send one, or to get to one. */
+  FROM_FT: 13,
+  TO_FT: 21,
+  CAP: 0.92,
+  FLOOR: 0.1,
+} as const;
+
+/**
+ * Drawn play: every skater with a line moves along it at the same time. All ASSUMPTION — tune. The play lasts until the
+ * man with the puck is there (SKATE_SPEED_FPS); the others get as far as their legs take them.
+ */
+export const MOVE = {
+  FREE_SPEED_FPS: 16,     // without the puck
+  CARRY_MAX_FT: 45,       // longest line for the puck carrier
+  FREE_MAX_FT: 64,        // longest line for anybody else
+  MIN_FT: 3,              // shorter is a wobble of the thumb, not a line
+  MAX_POINTS: 10,         // corners in one line
+  STEPS_PER_S: 4,         // how often the kill is moved while he skates
+  REACT_S: 1,             // until the kill is chasing the new play and no longer standing in the old one
+  TRAIL_FT: 10,           // the box and the goalie are this far of skating behind him when he arrives
+  SNAP_FT: 2.5,           // a line ending this close to a named spot ends on it
+  SWITCH_FT: 8,           // skate into a teammate who has no line of his own and he takes the ice you left
+  HOLD_B0: 3.2,           // logit of keeping it while standing still and the others move
+} as const;
+
+/** The kill picks up men who are off their usual spots (its shape already accounts for those). ASSUMPTION — tune. */
+export const COVER = { K: 0.6, MAX_FT: 12, GOAL_SIDE_FT: 4, RANGE_FT: 48 } as const;
 
 /** Shot block risk per defender in the shooting lane. ASSUMPTION. */
 export const BLOCK = { PER_DEFENDER: 0.45, SIGMA_FT: 2.5 } as const;
@@ -98,7 +139,9 @@ export const SHOT_OPTIONS = {
 } as const;
 export type ShotOption = keyof typeof SHOT_OPTIONS;
 
-export const GOAL_CAP = 0.9;           // no shot shown above 90%
+/** ASSUMPTION — tune: what the best look there is comes to. Chances bend toward it, so a great look is worth about half and never more. */
+export const GOAL_CAP = 0.5;
+export const LAST_MID_FT = 11;         // the open-ended last distance bucket (64 ft and out) counts as centred this far past its edge: the zone ends at 76
 export const MIN_BASE_SAMPLE = 50;     // pool across types below this (matches pipeline min_cell)
 
 // ---------------------------------------------------------------------------------------------
@@ -125,12 +168,14 @@ export const MAX_ACTIVE_PENALTIES_PER_SIDE = BASE_SKATERS - MIN_SKATERS;
  * circle AWAY from the carrier: `toSpot`/`corner` are written for a carrier on the left and mirror for a
  * carrier on the right. Always read the spot through tempo.setPlayTarget, not from this table.
  * `feedLogit`: added to the logit of the pass (a one-timer feed has to be in the wheelhouse; the net-front
- * play is a low shot-pass that only has to reach a stick). ASSUMPTION — tune. */
+ * play is a low shot-pass that only has to reach a stick). The low feed needs a carrier behind the goal line.
+ * ASSUMPTION — tune. */
 export const SET_PLAYS = {
   point_one_timer: { label: "Point one-timer", toSpot: "point_middle", option: "one_timer", corner: "bottom_right", feedLogit: 0.5 },
   cross_seam_one_timer: { label: "Cross-seam one-timer", toSpot: "circle_top_right", option: "one_timer", corner: "top_right", feedLogit: -0.25 },
   bumper_one_timer: { label: "Bumper one-timer", toSpot: "bumper_slot", option: "one_timer", corner: "top_right", feedLogit: -0.4 },
   net_front_tip: { label: "Net-front tip", toSpot: "net_front", option: "tip", corner: "bottom_left", feedLogit: 0.9 },
+  low_feed: { label: "Behind-the-net feed", toSpot: "slot", option: "one_timer", corner: "top_right", feedLogit: 0 },
 } as const satisfies Record<string, { label: string; toSpot: SpotName; option: ShotOption;
   corner: "top_left" | "top_right" | "bottom_left" | "bottom_right" | "five_hole"; feedLogit: number }>;
 export type SetPlayId = keyof typeof SET_PLAYS;
@@ -220,6 +265,8 @@ export const PK = {
   SH_GOAL_P: 0.2,          // ASSUMPTION — tune: P(goal | shorthanded chance)
   EN_GOAL_P: 0.5,          // ASSUMPTION — tune: P(goal | PK shoots at an empty net)
   EN_CLEAR_GOAL_P: 0.08,   // ASSUMPTION — tune: P(a clear slides into the empty net)
+  BEHIND_X: 82,            // ASSUMPTION — tune: with the puck behind the net the kill packs in as if it were here
+  BEHIND_Y_SHARE: 0.5,     // ASSUMPTION — tune: ...and follows it from post to post this much
 } as const satisfies { FORMATION_4: PkTemplateName } & Record<string, unknown>;
 
 /**
@@ -252,14 +299,21 @@ export const TEMPO = {
   TIGHT_FT: 20,       // ASSUMPTION — tune: a puck recovered this close to the net counts as a rebound chance
   NET_FT: 10,         // ASSUMPTION — tune: "at the net front"
   NET_LOGIT: -0.5,    // ASSUMPTION — tune: added to the logit of a pass or carry to the net front (sticks, bodies, the goalie)
+  BUILD_MAX: 3,        // ASSUMPTION — tune: moves in a row that still stretch the kill further
+  BUILD_LAG: 0.12,     // ASSUMPTION — tune: extra box lag per move in a row after the first
+  BUILD_LATE: 0.13,    // ASSUMPTION — tune: extra goalie lateness per move in a row after the first
+  BEHIND_LATE: 0.75,    // ASSUMPTION — tune: a pass out from behind the net: he has to find it, then find the shooter
+  CARRY_LAG: 0.7,      // ASSUMPTION — tune: share of a pass's box lag that a carry causes
+  CARRY_LATE: 0.8,     // ASSUMPTION — tune: share of a pass's goalie lateness that a carry across him causes
+  RIM_LATE: 0.1,       // ASSUMPTION — tune: a rim is slow: he is there before it is
   CREASE_HALF_FT: 3,  // half of the 6 ft goal mouth (NHL rulebook): how far across the goalie can stand
 } as const;
 
 /** Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. */
 export const QUALITY = {
-  SET: 0.58,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
-  LATE: 1.8,           // ASSUMPTION — tune: goalie fully late, one-timer
-  CROWD: 0.7,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
+  SET: 0.75,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
+  LATE: 2.35,           // ASSUMPTION — tune: goalie fully late, one-timer
+  CROWD: 0.62,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
   CROWD_SIGMA_FT: 10,  // ASSUMPTION — tune: how close a defender must be to bother him
   CROWD_NET: 0.3,      // ASSUMPTION — tune: the net-front man always has about one defender on him
   CROWD_LOOSE: 0.7,    // ASSUMPTION — tune: share of that crowding left on a rebound, before anyone finds a stick
@@ -272,7 +326,7 @@ export const QUALITY = {
 } as const;
 
 /** Which shots make sense from where (tempo.legalShots). All ASSUMPTION — tune. */
-export const SHOT_RANGE = { SLAP_MIN_FT: 20, BACKHAND_MAX_FT: 25 } as const;
+export const SHOT_RANGE = { SLAP_MIN_FT: 20, BACKHAND_MAX_FT: 25, TIP_MAX_FT: 15 } as const;
 /** ASSUMPTION — tune: longest carry offered as one call. */
 export const SKATE_MAX_FT = 34;
 
@@ -286,8 +340,18 @@ export const OZ_BOUNDS = {
   Y_ABS_MAX: 42.5, // ASSUMPTION — tune: rink half-width
 } as const;
 
+/**
+ * What a man on skates can reach: the boards less a yard, with rounded corners, and round the net, not through it.
+ * Corner radius 28 ft and net depth 40 in: NHL rulebook. The margins are ASSUMPTION — tune.
+ */
+export const RINK = {
+  X_MIN: 27, X_MAX: 97, Y_ABS_MAX: 39, CORNER_R: 28, CORNER_MARGIN: 3,
+  NET_X0: 88, NET_X1: 93.5, NET_HALF_Y: 3.5,
+} as const;
+
 /** Duration of each simulated event (integer s). All ASSUMPTION — tune. */
 export const TIME = {
+  RIM_S: 4,           // ASSUMPTION — tune: a puck rimmed round to the far wall
   SHOT_S: 2,          // ASSUMPTION — tune: a shot to its outcome (hurried at the horn: tempo.shotSeconds)
   FACEOFF_S: 2,       // ASSUMPTION — tune: a faceoff to possession
   LOOSE_S: 2,         // ASSUMPTION — tune: a loose-puck battle

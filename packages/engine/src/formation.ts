@@ -11,9 +11,9 @@ import { dist, validPos } from "./likelihood.ts";
 import type { Vec2 } from "./likelihood.ts";
 import { err, ok } from "./result.ts";
 import type { Result } from "./result.ts";
-import type { PpFormationName, PpRole, RunInput } from "./sim-types.ts";
+import type { PpFormationName, PpRole, RunInput, RunState } from "./sim-types.ts";
 
-export interface PpSpot { id: number; spot: SpotName }
+export type PpSpot = RunState["ppSpots"][number];
 export type FormationSide = "left" | "right";
 
 /** Compile-time check that the constants table covers exactly the formation names in sim-types. */
@@ -37,6 +37,9 @@ export function spotPos(spot: SpotName): Vec2 {
   const p = OZ_SPOTS[spot];
   return { x: p.x, y: p.y };
 }
+
+/** O(1). Where a man actually stands: where his line left him, else his named spot. A fresh object. */
+export const posOf = (x: PpSpot): Vec2 => (x.at === undefined ? spotPos(x.spot) : { x: x.at.x, y: x.at.y });
 
 /** O(1). Mirror a spot across the rink's long axis ("half_wall_left" <-> "half_wall_right"); centre spots map to themselves. */
 export function mirrorSpot(spot: SpotName): SpotName {
@@ -64,7 +67,7 @@ export type SpotFit = (id: number, spot: SpotName) => number;
 export function roleOf(spot: SpotName): PpRole {
   if (spot.startsWith("point_")) return "point";
   if (spot === "bumper_slot" || spot === "slot") return "bumper";
-  return spot === "net_front" || spot.startsWith("goal_line_") ? "net" : "flank";
+  return spot === "net_front" || spot.startsWith("goal_line_") ? "net" : "flank"; // behind the net is a passer's office
 }
 
 /** O(S). Fit function from the roster, or undefined when no skater carries one (then input order decides). */
@@ -188,11 +191,10 @@ export function moveCarrierTo(spots: readonly PpSpot[], carrierId: number, spot:
   }
   const carrier = spots.find((s) => s.id === carrierId);
   if (carrier === undefined) return err(`carrier ${carrierId} is not among the PP skaters`);
-  const oldSpot = carrier.spot;
   return ok(spots.map((s) => {
     if (s.id === carrierId) return { id: s.id, spot };
-    if (s.spot === spot) return { id: s.id, spot: oldSpot };
-    return { id: s.id, spot: s.spot };
+    if (s.spot === spot) return { ...carrier, id: s.id };
+    return { ...s };
   }));
 }
 
@@ -202,7 +204,7 @@ export function nearestPp(spots: readonly PpSpot[], point: Vec2): Result<number>
   let best: { id: number; d: number } | null = null;
   for (const s of spots) {
     if (!isSpotName(s.spot)) return err(`unknown spot ${String(s.spot)}`);
-    const d = dist(spotPos(s.spot), point);
+    const d = dist(posOf(s), point);
     if (best === null || d < best.d || (d === best.d && s.id < best.id)) best = { id: s.id, d };
   }
   if (best === null) return err("no PP skaters");
@@ -217,6 +219,28 @@ function clampToZone(p: Vec2): Vec2 {
   };
 }
 
+/** O(k). The template slid toward the puck. */
+function shifted(name: PkTemplateName, k: number, puck: Vec2): Vec2[] {
+  const shiftX = k * (puck.x - PK.ANCHOR.x), shiftY = k * (puck.y - PK.ANCHOR.y);
+  return PK_TEMPLATES[name].map((o) => ({ x: PK.ANCHOR.x + o.x + shiftX, y: PK.ANCHOR.y + o.y + shiftY }));
+}
+
+/**
+ * O(k). Puck behind the net: nobody leaves the front to chase it, except a press, which sends its nearest man round
+ * the post on the puck's side.
+ */
+function pkBehind(puck: Vec2, pkCount: number, style: KillStyle): Result<Vec2[]> {
+  const name = templateFor(pkCount, style);
+  if (name === undefined) return err(`PK needs 3, 4 or 5 skaters, got ${pkCount}`);
+  const pos = shifted(name, KILL[style].SHIFT_K, { x: PK.BEHIND_X, y: puck.y * PK.BEHIND_Y_SHARE });
+  if (style === "press") {
+    let nearest = 0;
+    pos.forEach((p, i) => { if (dist(p, puck) < dist(pos[nearest] ?? p, puck)) nearest = i; });
+    pos[nearest] = { x: puck.x, y: puck.y + (puck.y >= 0 ? 1 : -1) * KILL.press.GAP_FT };
+  }
+  return ok(pos.map(clampToZone));
+}
+
 /**
  * O(k) for k defenders. PK positions for a puck location once the kill has settled:
  *  1. template (3 -> triangle, 4 -> KILL[style].SHAPE_4, 5 -> "five" = box + one on the anchor) placed at
@@ -224,20 +248,17 @@ function clampToZone(p: Vec2): Vec2 {
  *  2. the defender nearest the puck (ties: lowest index) moves to GAP_FT from the puck
  *     along the puck->NET line (puck exactly on NET: straight out from the net toward the blue line);
  *  3. everything is clamped into the offensive zone (OZ_BOUNDS).
+ * With the puck behind the goal line the box packs in front instead (pkBehind).
  * Output order is the template order, independent of the puck. Pucks outside the zone are allowed.
  */
 export function pkPositions(puck: Vec2, pkCount: number, style: KillStyle = "box"): Result<Vec2[]> {
   if (!validPos(puck)) return err("non-finite puck position");
   if (!Object.hasOwn(KILL, style)) return err(`unknown kill style ${String(style)}`);
   const { GAP_FT, SHIFT_K } = KILL[style];
+  if (puck.x > NET.x) return pkBehind(puck, pkCount, style);
   const name = templateFor(pkCount, style);
   if (name === undefined) return err(`PK needs 3, 4 or 5 skaters, got ${pkCount}`);
-  const shiftX = SHIFT_K * (puck.x - PK.ANCHOR.x);
-  const shiftY = SHIFT_K * (puck.y - PK.ANCHOR.y);
-  const pos: Vec2[] = PK_TEMPLATES[name].map((o) => ({
-    x: PK.ANCHOR.x + o.x + shiftX,
-    y: PK.ANCHOR.y + o.y + shiftY,
-  }));
+  const pos = shifted(name, SHIFT_K, puck);
 
   let nearest = -1, nearestD = Infinity;
   pos.forEach((p, i) => {
