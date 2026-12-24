@@ -1,8 +1,8 @@
 # PowerPlay — NHL power-play coaching game
 
 You coach a real NHL power play. Play pauses whenever the puck reaches one of your skaters;
-the player picks PASS / SKATE / SHOOT / SET PLAY, every option shows its chance, and every call
-is graded. Modes: **Daily** (same scenario for everyone) and **Endless** (random real scenarios).
+the player picks PASS / SKATE / SHOOT / SET PLAY, or draws lines for any of the men and runs them all at once.
+Every option shows its chance, and every call is graded. Modes: **Daily** (same scenario for everyone) and **Endless** (random real scenarios).
 
 Specs: `docs/DIRECTION.md` (the look, the rules of the table, the voice; it wins over the rest),
 `docs/DESIGN.md` (tokens + pages), `docs/COPY.md`, `docs/KICKOFF.md` (session plan). Read the
@@ -10,14 +10,15 @@ relevant section before any change. If a requirement is ambiguous, ask; never gu
 
 ## Layout
 - `packages/engine/` — pure TypeScript: likelihood model (`likelihood.ts`), modes (`modes.ts`), sim and state
-  machine (`sim.ts`, `machine.ts`), grader (`grader.ts`), tunables (`constants.ts`). No DOM, no `Date.now`, no
+  machine (`sim.ts`, `machine.ts`), odds after a puck move and drawn plays (`tempo.ts`), lines on the ice (`path.ts`),
+  grader (`grader.ts`), tunables (`constants.ts`). No DOM, no `Date.now`, no
   `Math.random`: all randomness comes from the seeded PRNG passed in. Imports use `.ts` extensions
   (`allowImportingTsExtensions` + `noEmit`, or a bundler that rewrites them).
 - `apps/web/` — Next.js App Router + Tailwind. The engine runs in a Web Worker and runs live in localStorage; the
   only thing that leaves the device is a leaderboard score someone chooses to post. The play screen:
   - `lib/run/` — one run: plan, worker host, controller, saved run. `lib/grade/` — the report on Results.
   - `lib/play/choices.ts` — what can be called at a pause, once: the dock, the tags on the ice and the number keys
-    all read it. `ice-tags.ts` places the tags and reads taps; `narrate.ts` says what happened; `strings.ts` holds
+    all read it. `draw.ts` turns a thumb into a play; `ice-tags.ts` places the tags and reads taps; `narrate.ts` says what happened; `strings.ts` holds
     the words.
   - `lib/stage/` — the canvas table: `choreo.ts` turns engine events into a timeline, `player.ts` plays it,
     `stations.ts` places the camera, `*-art.ts` draw.

@@ -6,7 +6,7 @@ import {
   zoneFor, type BaseRateRow, type Goalie, type Skater,
 } from "./likelihood.ts";
 import { dailyScenario, EndlessQueue, fnv1a, mulberry32 } from "./modes.ts";
-import { OZ_SPOTS, ZONE_FACTOR } from "./constants.ts";
+import { ZONE_FACTOR } from "./constants.ts";
 
 // Synthetic fixture values for tests only (not real ratings).
 const sk = (id: number, name: string, x: number, y: number, over: Partial<Skater> = {}): Skater => ({

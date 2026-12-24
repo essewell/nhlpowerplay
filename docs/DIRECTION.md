@@ -8,7 +8,7 @@ tray, the skaters are flat lithographed tin men on pegs, the crowd is a printed 
 hangs over the ice. When the puck reaches your man's stick, the lamp comes down, the room goes quiet, and it is your
 call. When you score, the whole toy lights up.
 
-Why it fits: the engine moves men between named spots, exactly like men on rods. Table men gliding and spinning reads
+Why it fits: men slide on pegs between spots or along a drawn line, never on fake legs. Table men gliding and spinning reads
 as charming and true, where fake-realistic skating would read as cheap.
 
 ## What the reference game gets right, and what the old build got wrong
@@ -21,10 +21,14 @@ as charming and true, where fake-realistic skating would read as cheap.
 1. **The rink never leaves the screen** from the opening draw to the final horn. No screen swaps during a run.
 2. **Calls are made on the ice.** Tap a teammate to pass, a peg to skate, the net to shoot. The dock under the rink holds
    the same calls as real buttons for keyboard, screen readers and anyone who prefers a list.
+   On Skate, drag any of your men to draw his line: yellow for the puck, white for the rest, dashed for what he does when
+   he gets there. Time stops while you draw, then everybody goes at once.
 3. **One thing is loud at a time.** Play is quiet cobalt and ice. Yellow means "yours / do this". Red is saved for the
    goal lamp, lines, and against.
 4. **Every number is the engine's.** Modeled numbers are labelled as estimates.
 5. **Good call, bad bounce.** The grade lands before the result and never changes because of it.
+6. **Good build-up shows.** Three lamps say how far the kill has come apart, a pass says what shot it opens, and a shot says
+   why it is good or bad. All of it is the engine's own reasoning, in words.
 
 ## Paint (apps/web/lib/stage/paint.ts is the source; globals.css mirrors it)
 The rink's own paint: ice white, blue-line cobalt, red-line red, kickplate yellow. Page ground is cobalt `room #122C86`,

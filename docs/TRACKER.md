@@ -13,6 +13,8 @@ Owned by Claude Code. One row per step in docs/KICKOFF.md; a step is done only w
 | 6 Backend | server score equals client score on 1,000 fuzzed runs; RLS tests pass | built, waiting for the hosted project | 2026-12-22 | `supabase/README.md`; LAUNCH.md, Leaderboard. 1,000 runs: `FUZZ_RUNS=1000 node --test apps/web/lib/leaderboard/server.test.ts` (CI plays 12) |
 | 7 Deploy | the 5-step audit in CLAUDE.md passes on the preview URL | on the preview (PR #2), waiting for Emmett | 2026-12-22 | Audit below. Merging to main puts it live. A PR preview serves the push before the latest one: check the `build` meta tag |
 
+| 8 Deeper play | sharp play scores 38 to 50%, ordinary 26 to 37%, random at most 12% (`pacing.test.ts`); a drawn play replays the same on the server; e2e draws by thumb and by mouse | on the preview (PR #4), waiting for Emmett | 2026-12-24 | Rims, play behind the net, build-up, drawn plays with a preset action. RUN_VERSION 4 |
+
 ## Carry-overs
 
 Closed in Step 2a (a8f4e5a): EndlessQueue Result API, distance/lane input validation, non-finite positions,

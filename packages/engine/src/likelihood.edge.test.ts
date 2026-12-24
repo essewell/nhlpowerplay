@@ -11,7 +11,7 @@ import {
   type BaseRateRow, type Corner, type Defender, type Goalie, type PassLikelihood, type ShotLikelihood,
   type Skater,
 } from "./likelihood.ts";
-import { DISTANCE_BUCKETS_FT, GOAL_CAP, MIN_BASE_SAMPLE, ZONE_FACTOR, type ShotOption, type SpotName } from "./constants.ts";
+import { DISTANCE_BUCKETS_FT, GOAL_CAP, MIN_BASE_SAMPLE, ZONE_FACTOR, type ShotOption } from "./constants.ts";
 
 // --- SYNTHETIC fixtures -------------------------------------------------------------------------
 const sk = (id: number, name: string, x: number, y: number, over: Partial<Skater> = {}): Skater => ({
