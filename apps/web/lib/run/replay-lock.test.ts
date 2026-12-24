@@ -14,7 +14,7 @@ import { drawnPlay } from "../testing/pauses.ts";
 import { RUN_VERSION } from "./persistence.ts";
 
 const SEEDS = 12;
-const LOCK = { version: 4, fingerprint: 3921168653 };
+const LOCK = { version: 5, fingerprint: 3345183886 };
 
 test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
   const ends: unknown[] = [];

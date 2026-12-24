@@ -666,7 +666,7 @@ function solveFrom(view: RunState, input: RunInput, priced: readonly Evaluated[]
   const arrs: Roots["arrs"] = [{ formation, side, spots: view.ppSpots }];
   const formations = new Set<PpFormationName>([formation]);
   for (const { plan } of priced) {
-    if (plan.kind === "move") {
+    if (plan.kind === "move" || plan.kind === "give_and_go") {
       arrs.push({ formation, side, spots: plan.play.spots });
     } else if (plan.kind === "zone_entry") {
       formations.add(plan.formation);
@@ -767,6 +767,10 @@ function planValue(S: Solved, view: RunState, e: Evaluated, t: number, arr?: Arr
           : then.kind === "shoot" ? shot(x, placeOf(x, me), then.shot)
             : then.passP * shot(x, placeOf(x, then.to), then.shot) + (1 - then.passP) * fail(x, x.fail, then.mid);
       return play.p * kept + (1 - play.p) * fail(a, a.loose, play.lost);
+    }
+    case "give_and_go": {
+      const { play, give, back } = plan, x = find(k, play.spots);
+      return give.p * (back.p * shot(x, placeOf(x, me), plan.shot) + (1 - back.p) * fail(x, x.fail, back.mid)) + (1 - give.p) * fail(x, x.fail, give.mid);
     }
   }
 }

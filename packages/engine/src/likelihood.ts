@@ -88,8 +88,8 @@ export function nearestThreat(p: Vec2, defenders: Defender[], sigma: number): nu
 
 export interface PassLikelihood { p: number; distanceFt: number; laneThreat: number; receiverThreat: number }
 
-/** P(pass connects tape-to-tape). O(D). */
-export function passLikelihood(passer: Skater, receiver: Skater, defenders: Defender[]): Result<PassLikelihood> {
+/** P(pass connects tape-to-tape). `open`: share of the defenders' reach that does not count (tempo.backDoor). O(D). */
+export function passLikelihood(passer: Skater, receiver: Skater, defenders: Defender[], open = 0): Result<PassLikelihood> {
   if (passer.id === receiver.id) return err("cannot pass to self");
   if (!validMult(passer.playmakingMult)) return err(`invalid playmakingMult for ${passer.name}`);
   const bad = badPositions([passer, receiver], defenders);
@@ -98,7 +98,7 @@ export function passLikelihood(passer: Skater, receiver: Skater, defenders: Defe
   const lane = laneThreat(passer.pos, receiver.pos, defenders, PASS.LANE_SIGMA_FT);
   if (!lane.ok) return err(lane.error);
   const press = nearestThreat(receiver.pos, defenders, PASS.PRESSURE_SIGMA_FT);
-  const z = PASS.B0 + PASS.DIST_PER_FT * d + PASS.LANE * lane.value + PASS.PRESSURE * press
+  const z = PASS.B0 + PASS.DIST_PER_FT * d + (1 - open) * (PASS.LANE * lane.value + PASS.PRESSURE * press)
     + PASS.SKILL * Math.log(passer.playmakingMult);
   return ok({ p: clamp(sigmoid(z), PASS.FLOOR, PASS.CAP), distanceFt: d, laneThreat: lane.value, receiverThreat: press });
 }

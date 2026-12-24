@@ -1,7 +1,7 @@
 /** Drawing a play by thumb, over fuzzed SYNTHETIC pauses at phone size: what is picked up, what comes out, what it is worth. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE } from "@powerplay/engine/constants.ts";
+import { BACK_DOOR, MOVE, NET } from "@powerplay/engine/constants.ts";
 import { posOf } from "@powerplay/engine/formation.ts";
 import { lineProblem } from "@powerplay/engine/path.ts";
 import { applyCall, priceCalls } from "@powerplay/engine/sim.ts";
@@ -11,8 +11,9 @@ import { stationFor } from "../stage/choreo.ts";
 import { layoutOf } from "../stage/layout.ts";
 import { cameraFor } from "../stage/stations.ts";
 import { pauses } from "../testing/pauses.ts";
-import { boardFor, FRESH_SETUP, pressureOf, shotRead, type Setup } from "./choices.ts";
+import { boardFor, drawRead, FRESH_SETUP, pressureOf, shotRead, type Setup } from "./choices.ts";
 import { drawingOf, grabAt, withLine } from "./draw.ts";
+import { fillCopy } from "./strings.ts";
 
 const VP = { w: 366, h: 380 };
 const DECISIONS = [...pauses()].filter((p) => p.snap.state.phase.kind === "decision");
@@ -61,7 +62,7 @@ test("withLine: whatever a thumb scribbles is a line the engine takes, one per m
 });
 
 test("the board of a drawn play: one call the engine accepts at its own chance, and every preset action on offer", () => {
-  let shots = 0;
+  let shots = 0, gives = 0;
   for (const { snap, label } of DECISIONS) {
     let lines: ReturnType<typeof withLine> = [];
     for (const x of snap.state.ppSpots.slice(0, 3)) lines = withLine(snap, lines, { id: x.id, from: posOf(x), base: [] }, [{ x: 70, y: posOf(x).y * 0.5 }]);
@@ -77,14 +78,37 @@ test("the board of a drawn play: one call the engine accepts at its own chance, 
       const priced = priceCalls(snap.state, snap.input, [c.call]);
       assert.ok(priced.ok && priced.value.priced[0]?.option.p === c.p && c.p === act.p, `${label} ${act.id}`);
       assert.ok(applyCall(snap.state, snap.input, c.call, snap.state.callCount).ok, `${label} ${act.id}`);
-      assert.equal(next.segments.length, act.id === "pass" || act.id === "one_timer" ? 2 : 1, label);
+      assert.equal(next.segments.length, act.id === "keep" || act.id === "shoot" ? 1 : 2, label);
       for (const to of next.segments[1]?.items ?? []) assert.equal(boardFor(snap, { ...setup, ...to.patch })?.segments[1]?.items.find((i) => i.on)?.id, to.id, label);
       assert.ok(!/[{}]|undefined/.test(JSON.stringify([c.label, c.sub, next.meaning])), label);
+      if (act.id === "give_and_go") {
+        gives++;
+        const c0 = snap.state.carrier, start = c0.kind === "pp" ? layoutOf(snap.state).men.get(c0.id) : undefined, [first, ...rest] = next.drawn.then;
+        assert.ok(lines.some((l) => c0.kind === "pp" && l.id === c0.id), `${label}: he has to cut himself`);
+        assert.ok(start !== undefined && first !== undefined && Math.hypot(first.from.x - start.x, first.from.y - start.y) < 1e-9, `${label}: the first pass leaves from where he stands now`);
+        assert.ok(rest.length >= 2 && rest.at(-1)?.shot === true && next.drawn.puck.length === 0, label);
+      }
       if (act.id === "shoot") { shots++; assert.ok(next.drawn.then.at(-1)?.shot, label); }
     }
     assert.deepEqual(boardFor(snap, { ...setup, next: { act: "pass", to: -1 } }), b, `${label}: a pass to nobody is no pass`);
   }
-  assert.ok(shots > 20, `${shots} preset shots`);
+  assert.ok(shots > 20 && gives > 20, `${shots} preset shots, ${gives} give-and-gos`);
+});
+
+test("a back door says how far the kill has lost him, and skating says when the far post is open", () => {
+  const wide = DECISIONS.filter(({ snap }) => Math.abs(snap.state.puck.y) >= BACK_DOOR.PUCK_FT && snap.state.puck.x < NET.x).slice(0, 40);
+  assert.ok(wide.length === 40);
+  for (const { snap, label } of wide) for (const [n, word, hint] of [[0, "seen", "draw"], [1, "losing", "draw"], [2, "losing", "draw.door"], [3, "lost", "draw.door"]] as const) {
+    const at: RunSnapshot = { ...snap, state: { ...snap.state, arrival: n === 0 ? null : { from: { x: 33, y: 0 }, how: "pass", n } } };
+    assert.equal(drawRead(at), fillCopy(`bench.read.${hint}`), `${label}, ${n} moves`);
+    const y = -Math.sign(snap.state.puck.y) * 8, x = snap.state.ppSpots.find((k) => k.id !== carrier(snap) && Math.hypot(posOf(k).x - 84, posOf(k).y - y) > 20);
+    if (x === undefined) continue;
+    const lines = withLine(at, [], { id: x.id, from: posOf(x), base: [] }, [{ x: 84, y }]);
+    const b = boardFor(at, { ...FRESH_SETUP, mode: "skate", lines, next: { act: "one_timer", to: x.id } });
+    assert.ok(b?.meaning.startsWith(fillCopy(`bench.door.${word}`)), `${label}, ${n} moves: ${b?.meaning}`);
+  }
+  const middle = DECISIONS.find(({ snap }) => snap.state.puck.y === 0) ?? assert.fail("nobody in the middle");
+  assert.equal(drawRead({ ...middle.snap, state: { ...middle.snap.state, arrival: { from: { x: 58, y: 36 }, how: "pass", n: 3 } } }), fillCopy("bench.read.draw"), "from the middle neither post is the far one");
 });
 
 test("the lamps and the reason for a shot say what the engine modelled", () => {

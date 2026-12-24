@@ -101,6 +101,27 @@ export const MOVE = {
 /** The kill picks up men who are off their usual spots (its shape already accounts for those). ASSUMPTION — tune. */
 export const COVER = { K: 0.6, MAX_FT: 12, GOAL_SIDE_FT: 4, RANGE_FT: 48 } as const;
 
+/**
+ * A back door: a man without the puck runs in behind the kill at the far post and gets it there in the same play. The
+ * sticks between him and the puck only matter as far as their owners still know where he is, so it opens with every move
+ * in a row the kill has been chasing: against a set kill it is just a pass through traffic. ASSUMPTION — tune.
+ */
+export const BACK_DOOR = {
+  OPEN: [0, 0.3, 0.6, 0.8], // share of the sticks and bodies that have lost him, by moves in a row (0 to TEMPO.BUILD_MAX)
+  PUCK_FT: 8,               // the puck is at least this far off the middle, or neither post is the far one
+  RUN_FT: 12,               // a man already standing there is no surprise
+  DEPTH_FT: 12, NEAR_Y: 2, FAR_Y: 14, // the ice beside the far post
+} as const;
+
+/**
+ * A give-and-go: the man with the puck gives it away, cuts and gets it straight back. Whoever was on him goes with him,
+ * unless the kill has been chasing for a while or that defender has the puck to go to. ASSUMPTION — tune.
+ */
+export const GIVE_AND_GO = {
+  FOLLOW: [1, 0.6, 0.3, 0], // how much of the way he is followed, by moves in a row before it (0 to TEMPO.BUILD_MAX)
+  RETURN_S: 2,              // the pass back is one touch
+} as const;
+
 /** Shot block risk per defender in the shooting lane. ASSUMPTION. */
 export const BLOCK = { PER_DEFENDER: 0.45, SIGMA_FT: 2.5 } as const;
 

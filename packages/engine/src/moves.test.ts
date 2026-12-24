@@ -1,7 +1,7 @@
 /** Rims, play behind the net, build-up and drawn plays: geometry, odds, the simulation and what it refuses. SYNTHETIC data only. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COVER, MOVE, NET, OZ_SPOTS, RINK, TEMPO, type SpotName } from "./constants.ts";
+import { BACK_DOOR, COVER, GIVE_AND_GO, MOVE, NET, OZ_SPOTS, RINK, TEMPO, type SpotName } from "./constants.ts";
 import { posOf, spotPos } from "./formation.ts";
 import { evaluatePause, gradeCall } from "./grader.ts";
 import { dist, rateAt, type Vec2 } from "./likelihood.ts";
@@ -11,7 +11,7 @@ import type { Result } from "./result.ts";
 import { ALL_FIXTURES, fiveOnFour, synthRates } from "./sim-fixtures.ts";
 import type { Arrival, Call, Pt, RunInput, RunState } from "./sim-types.ts";
 import { applyCall, drawnOptions, initRun, legalCalls, priceCalls, readLines, replay } from "./sim.ts";
-import { boxLag, goalieFor, pkShape, setPlayTarget } from "./tempo.ts";
+import { backDoor, boxLag, followed, goalieFor, pkShape, setPlayTarget } from "./tempo.ts";
 
 function val<T>(r: Result<T>): T {
   if (!r.ok) assert.fail(`expected ok, got error: ${r.error}`);
@@ -244,6 +244,83 @@ test("drawn play: graded beside the listed calls, and a bad one costs", () => {
   const good = val(gradeCall(val(evaluatePause(s, input, call)), call)), poor = val(gradeCall(val(evaluatePause(s, input, away)), away));
   assert.ok(good.valuePts > poor.valuePts);
   assert.equal(gradeCall(val(evaluatePause(s, input)), call).ok, false, "not on the list unless it was drawn");
+});
+
+// ---------------------------------------------------------------- give-and-go, back door
+/** The puck on the left wall `n` moves into the chase, the last of them from the point. */
+const chased = (input: RunInput, n: number): RunState => holding(input, "half_wall_left", n === 0 ? {} : { arrival: pass("point_middle", n) });
+const N = [0, 1, 2, 3] as const;
+const rises = (xs: readonly number[]): boolean => xs.every((x, i) => i === 0 || x > (xs[i - 1] ?? Infinity));
+
+test("back door: only a man who runs in from elsewhere to the post the puck is not on, and only as open as the kill is lost", () => {
+  const puck = { x: 58, y: 36 }, from = { x: 54, y: -22 }, post = { x: 84, y: -8 };
+  assert.deepEqual(N.map((n) => backDoor(puck, from, post, n)), [...BACK_DOOR.OPEN]);
+  assert.ok(rises(BACK_DOOR.OPEN) && BACK_DOOR.OPEN[0] === 0 && BACK_DOOR.OPEN.length === TEMPO.BUILD_MAX + 1);
+  const no: [string, Vec2, Vec2, Vec2][] = [
+    ["the near post", puck, from, { x: 84, y: 8 }], ["the middle", puck, from, { x: 84, y: 0 }], ["standing there already", puck, { x: 84, y: 0 }, post],
+    ["too far out", puck, from, { x: 70, y: -8 }], ["too wide", puck, from, { x: 84, y: -20 }], ["behind the goal line", puck, from, { x: 92, y: -8 }],
+    ["puck in the middle", { x: 33, y: 0 }, from, post], ["puck behind the net", { x: 96, y: 9 }, from, post],
+  ];
+  for (const [why, p, a, b] of no) assert.equal(backDoor(p, a, b, 3), null, why);
+});
+test("back door: next to nothing against a set kill, better with every move first, never a sure thing", () => {
+  for (const kill of ["box", "diamond", "press"] as const) {
+    const input = fiveOnFour({ kill, formation: "umbrella" });
+    const at = N.map((n) => {
+      const s = chased(input, n), id = idOn(s, "half_wall_right"), lines = [{ id, path: tidyLine(spotPos("half_wall_right"), [{ x: 84, y: -8 }], MOVE.FREE_MAX_FT) }];
+      const feed = price(s, input, { type: "move", lines, then: { type: "pass", to: id } }), tap = price(s, input, { type: "move", lines, then: { type: "one_timer", to: id, corner: "top_right" } });
+      assert.equal(tap.breakdown.passP, feed.breakdown.passP, "the same feed, whatever he does with it");
+      assert.equal(tap.breakdown.backDoor, BACK_DOOR.OPEN[n]);
+      return tap.p;
+    });
+    assert.ok(rises(at), `${kill}: ${at.join()}`);
+    assert.ok((at[0] ?? 1) < 0.06 && (at[3] ?? 1) < 0.3, `${kill}: ${at.join()}`);
+  }
+});
+const GIVE = (s: RunState): { to: number; lines: { id: number; path: Pt[] }[] } =>
+  ({ to: idOn(s, "point_middle"), lines: [{ id: me(s), path: [[74, 8]] }, { id: idOn(s, "half_wall_right"), path: [[60, -20]] }] });
+test("give-and-go: priced as give x return x shot, sampled as priced, and he ends up where he drew it", () => {
+  const input = fiveOnFour({ kill: "box" }), s = chased(input, 1), { to, lines } = GIVE(s), id = me(s), RUNS = 6000;
+  const call: Call = { type: "move", lines, then: { type: "give_and_go", to, corner: "top_right" } }, o = price(s, input, call);
+  const { giveP = NaN, passP = NaN, pGoal = NaN } = o.breakdown;
+  assert.ok(Math.abs(o.p - giveP * passP * pGoal) < 1e-12);
+  assert.equal(giveP, price(s, input, { type: "pass", to }).p, "the give is the pass he could have made");
+  let goals = 0;
+  for (let k = 0; k < RUNS; k++) goals += val(applyCall({ ...s, rng: fnv1a(`give-${k}`) }, input, call, s.callCount)).score.pp - s.score.pp;
+  assert.ok(Math.abs(goals / RUNS - o.p) < 4 * Math.sqrt((o.p * (1 - o.p)) / RUNS), `${goals / RUNS} vs ${o.p}`);
+  const passes = (x: RunState) => x.log.slice(s.log.length).filter((e) => e.kind === "draw:pass");
+  const shot = until(s, input, call, (x) => x.phase.kind === "decision" && x.log.some((e) => e.kind === "draw:rebound" && e.detail?.hit === true));
+  assert.deepEqual(passes(shot).map((e) => [e.detail?.to, e.detail?.give, e.detail?.back]), [[to, true, undefined], [id, undefined, true]]);
+  // Picked off on the way there: everybody has gone all the same, and there is no second pass.
+  const lost = until(s, input, call, (x) => x.phase.kind === "decision" && passes(x).length === 1 && passes(x)[0]?.detail?.hit === false && x.log.at(-1)?.kind === "draw:loose");
+  for (const x of [shot, lost]) assert.deepEqual(posOf(x.ppSpots.find((p) => p.id === id) ?? assert.fail("gone")), { x: 74, y: 8 });
+});
+test("give-and-go: the man on him goes along while the kill is set, and is lost once it has been moved", () => {
+  for (const [kill, wall] of [["box", "point_middle"], ["diamond", "bumper_slot"], ["press", "net_front"]] as const) {
+    const input = fiveOnFour({ kill, formation: "umbrella" });
+    const [set = 1, , , lost = 0] = N.map((n) => { const s = chased(input, n); return price(s, input, { type: "move", lines: GIVE(s).lines, then: { type: "give_and_go", to: idOn(s, wall), corner: "top_right" } }).p; });
+    assert.ok(lost > set * 1.2 && lost < 0.3, `${kill}: ${set} to ${lost}`);
+  }
+  const from = { x: 58, y: 36 }, to = { x: 74, y: 8 }, before = [{ x: 62, y: 33 }, { x: 60, y: -10 }], pk = [{ x: 60, y: 25 }, { x: 40, y: -2 }];
+  const gap = GIVE_AND_GO.FOLLOW.map((_, n) => dist(followed(pk, before, from, to, { x: 33, y: 0 }, n)[0] ?? from, to));
+  assert.ok(rises(gap) && Math.abs((gap[0] ?? 0) - COVER.GOAL_SIDE_FT) < 1e-9, gap.join());
+  assert.deepEqual(followed(pk, before, from, to, { x: 60, y: 26 }, 0), pk, "he has the puck to go to");
+  assert.deepEqual(followed([], [], from, to, from, 0), []);
+});
+test("give-and-go edge: what is refused, and when it is offered", () => {
+  const input = fiveOnFour({ kill: "box" }), s = holding(input, "half_wall_left"), { to, lines } = GIVE(s), mine = lines.slice(0, 1);
+  const then = { type: "give_and_go", to, corner: "top_left" } as const;
+  const bad: [unknown, RegExp][] = [
+    [{ type: "move", lines: lines.slice(1), then }, /line for the man/], [{ type: "move", lines: [], then }, /needs a line/], [{ type: "move", lines: null, then }, /needs a line/],
+    [{ type: "move", lines: mine, then: { ...then, to: me(s) } }, /target/], [{ type: "move", lines: mine, then: { ...then, to: 9999 } }, /target/],
+    [{ type: "move", lines: mine, then: { ...then, corner: "nowhere" } }, /corner/], [{ type: "move", lines: [{ id: me(s), path: [[58, -36]] }], then }, /over/],
+    [{ type: "move", lines: [{ id: me(s), path: [[76, 28], [94, 14]] }], then }, /no one-timer/],
+  ];
+  for (const [call, why] of bad) refused(s, input, call, why);
+  const offered = (ls: typeof lines): number => val(drawnOptions(s, input, ls)).then.filter((o) => o.call.type === "move" && o.call.then?.type === "give_and_go").length;
+  assert.equal(offered(mine), s.ppSpots.length - 1);
+  assert.equal(offered(lines.slice(1)), 0, "he has to go himself");
+  assert.equal(offered([{ id: me(s), path: [[76, 28], [94, 14]] }]), 0, "no shot from behind the net");
 });
 
 // ---------------------------------------------------------------- rates

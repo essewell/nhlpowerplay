@@ -13,7 +13,7 @@ import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
 import { hasCopy, spotName, t } from "../../lib/copy.ts";
 import { matchupLine, periodWords, situationHeadline } from "../../lib/home-logic.ts";
-import { benchRead, boardFor, FRESH_SETUP, freshSetup, modeCounts, MODES4, pressureOf, shotRead, type Choice, type Setup } from "../../lib/play/choices.ts";
+import { benchRead, boardFor, drawRead, FRESH_SETUP, freshSetup, modeCounts, MODES4, pressureOf, shotRead, type Choice, type Setup } from "../../lib/play/choices.ts";
 import { grabAt, withLine, type Grab } from "../../lib/play/draw.ts";
 import { lastCallIndex, narrate, type Narration } from "../../lib/play/narrate.ts";
 import { carrierOf, playerLabel } from "../../lib/play/options.ts";
@@ -314,7 +314,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     // With a play on the ice, a tap says what he does when he gets there: a teammate is a pass, the net is a shot.
     const man = grabAt(shown, [], view, x, y), net = project(view, GOAL.x, 0, GOAL.h / 2);
     if (Math.hypot(net.x - x, net.y - y) < net.s * GOAL.halfW) setSetup((s) => ({ ...s, next: { act: "shoot", to: null } }));
-    else if (man !== null && man.id !== carrierOf(shown)?.id) setSetup((s) => ({ ...s, next: { act: s.next?.act === "one_timer" ? "one_timer" : "pass", to: man.id } }));
+    else if (man !== null && man.id !== carrierOf(shown)?.id) setSetup((s) => ({ ...s, next: { act: s.next === null || s.next.act === "shoot" ? "pass" : s.next.act, to: man.id } }));
   };
 
   useEffect(() => {
@@ -363,7 +363,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const carrier = carrierOf(shown);
   const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
     : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
-  const read = (board?.drawn === undefined ? null : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? fillCopy("bench.read.draw") : null)
+  const read = (board?.drawn === undefined ? null : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? drawRead(shown) : null)
     ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
 
   return (

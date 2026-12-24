@@ -59,10 +59,16 @@ export function waysOf(men: ReadonlyMap<number, Vec2>, before: readonly PpSpot[]
 export function paintedPlay(men: ReadonlyMap<number, Vec2>, ways: ReadonlyMap<number, readonly Vec2[]>, carrierId: number, then: Then | null): DrawnPlay {
   const place = (id: number): Vec2 | undefined => ways.get(id)?.at(-1) ?? men.get(id);
   const mine = ways.get(carrierId), from = place(carrierId);
+  const net = (corner: string, at: Vec2) => ({ from: at, to: { x: GOAL.x, y: cornerAt(corner).y }, shot: true });
   const others = [...ways].flatMap(([id, way]) => (id === carrierId ? [] : strokesThrough(way, { ends: true })));
+  if (then?.type === "give_and_go") {
+    const start = men.get(carrierId), wall = place(then.to);
+    if (mine === undefined || start === undefined || wall === undefined || from === undefined) return { puck: [], others, then: [] };
+    const pass = (a: Vec2, b: Vec2) => strokesThrough([a, ...roundNet(a, b), b], { ends: true });
+    return { puck: [], others: [...others, ...strokesThrough(mine, { ends: true })], then: [...pass(start, wall), ...pass(wall, from), net(then.corner, from)] };
+  }
   const play = { puck: mine === undefined ? [] : strokesThrough(mine), others };
   if (then === null || from === undefined) return { ...play, then: [] };
-  const net = (corner: string, at: Vec2) => ({ from: at, to: { x: GOAL.x, y: cornerAt(corner).y }, shot: true });
   if (then.type === "shoot") return { ...play, then: [net(then.corner, from)] };
   const to = place(then.to);
   if (to === undefined) return { ...play, then: [] };

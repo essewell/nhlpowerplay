@@ -5,7 +5,7 @@
  */
 import type { EntryMethod, FaceoffTarget, PpFormationName } from "@powerplay/engine/sim-types.ts";
 import type { Call, CallOption, MoveLine } from "@powerplay/engine/sim-types.ts";
-import { NET, TEMPO, type ShotOption, type SpotName } from "@powerplay/engine/constants.ts";
+import { BACK_DOOR, NET, TEMPO, type ShotOption, type SpotName } from "@powerplay/engine/constants.ts";
 import { posOf } from "@powerplay/engine/formation.ts";
 import { buildOf, killStyleOf, setPlayReceiver, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
@@ -103,7 +103,14 @@ function shotBoard(g: GroupedOptions, s: Setup, snap: RunSnapshot): Pick<Board, 
   };
 }
 
-const ACTS = ["pass", "one_timer", "shoot"] as const satisfies readonly Next["act"][];
+/** The word for a back door, by how far the kill has lost him; null when the play has none. */
+function doorWords(o: CallOption): string | null {
+  const open = o.breakdown["backDoor"];
+  if (open === undefined) return null;
+  return fillCopy(open === 0 ? "bench.door.seen" : open < BACK_DOOR.OPEN[TEMPO.BUILD_MAX] ? "bench.door.losing" : "bench.door.lost");
+}
+
+const ACTS = ["pass", "one_timer", "give_and_go", "shoot"] as const satisfies readonly Next["act"][];
 /** The skate board once there is a line on the ice: one call to make, and what he does when he is there. */
 function drawnBoard(snap: RunSnapshot, s: Setup): Board | null {
   const d = drawingOf(snap, s.lines, s.next);
@@ -123,13 +130,14 @@ function drawnBoard(snap: RunSnapshot, s: Setup): Board | null {
     ],
   }];
   if (chosen !== null && chosen.act !== "shoot") segments.push({
-    label: fillCopy("bench.then.to"),
+    label: fillCopy(chosen.act === "give_and_go" ? "bench.then.off" : "bench.then.to"),
     items: ofAct(chosen.act).map((o) => ({ id: String(target(o)), label: name(target(o) ?? 0), p: o.p, on: chosen.to === target(o), patch: { next: { act: chosen.act, to: target(o) } } })),
   });
   const scores = chosen !== null && chosen.act !== "pass";
-  const label = fillCopy("bench.drawn.go");
+  const label = fillCopy("bench.drawn.go"), door = doorWords(d.option);
+  const meaning = fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null ? "bench.meaning.skate" : "bench.meaning.drawn");
   return {
-    kind: "decision", segments, meaning: fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null ? "bench.meaning.skate" : "bench.meaning.drawn"),
+    kind: "decision", segments, meaning: door === null ? meaning : `${door} ${meaning}`,
     choices: [{ key: "drawn", call: d.option.call, label, sub: fillCopy("bench.drawn.time", { s: d.option.durationS }), spoken: label, p: d.option.p, cut: d.option.cutByClock, at: { ...d.end, z: 0, head: 0 } }],
     drawn: d.painted,
   };
@@ -263,6 +271,14 @@ export function pressureOf(snap: RunSnapshot): number | null {
   const s = snap.state;
   return s.phase.kind !== "decision" ? null : s.arrival?.how === "rebound" ? TEMPO.BUILD_MAX : buildOf(s.arrival);
 }
+
+/** What to say about drawing: the far post too, once the kill has been pulled away from it. O(1). */
+export function drawRead(snap: RunSnapshot): string {
+  const { puck } = snap.state, away = puck.x <= NET.x && Math.abs(puck.y) >= BACK_DOOR.PUCK_FT;
+  return fillCopy(away && buildOf(snap.state.arrival) >= DOOR_AJAR ? "bench.read.draw.door" : "bench.read.draw");
+}
+/** Moves in a row from which a back door is worth drawing. */
+const DOOR_AJAR = 2;
 
 /** Far enough from 1 to be worth a word. ASSUMPTION — tune. */
 const WHY = { UP: 1.2, DOWN: 0.8, SCREEN: 1 } as const;

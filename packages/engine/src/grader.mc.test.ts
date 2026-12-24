@@ -41,7 +41,7 @@ function pauses(input: RunInput): [string, RunState][] {
   return [...out];
 }
 
-/** Drawn plays, one ending in each preset action: the carrier walks in, a teammate cuts to the slot. */
+/** Drawn plays, one ending in each preset action: the carrier walks in, a teammate cuts to the slot. A back door last. */
 function drawn(s: RunState): Call[] {
   const me = s.carrier.kind === "pp" ? s.ppSpots.find((x) => x.id === (s.carrier as { id: number }).id) : undefined;
   const cutter = s.ppSpots.filter((x) => x !== me).sort((a, b) => posOf(a).x - posOf(b).x)[0];
@@ -51,7 +51,10 @@ function drawn(s: RunState): Call[] {
     { id: cutter.id, path: tidyLine(posOf(cutter), [{ x: 70, y: -side * 8 }], 60) }].filter((l) => l.path.length > 0);
   if (lines.length < 2) return [];
   const plays: Call[] = [{ type: "move", lines }, { type: "move", lines: lines.slice(1), then: { type: "pass", to: cutter.id } },
-    { type: "move", lines, then: { type: "one_timer", to: cutter.id, corner: "top_left" } }, { type: "move", lines, then: { type: "shoot", option: "snap", corner: "five_hole" } }];
+    { type: "move", lines, then: { type: "one_timer", to: cutter.id, corner: "top_left" } }, { type: "move", lines, then: { type: "shoot", option: "snap", corner: "five_hole" } },
+    { type: "move", lines, then: { type: "give_and_go", to: cutter.id, corner: "top_left" } }];
+  const door = tidyLine(posOf(cutter), [{ x: 84, y: -side * 8 }], 64);
+  if (door.length > 0) plays.push({ type: "move", lines: [{ id: cutter.id, path: door }], then: { type: "one_timer", to: cutter.id, corner: "bottom_right" } });
   return plays;
 }
 

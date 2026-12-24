@@ -169,6 +169,12 @@ export function callStrokes(call: Call, still: PauseStill, scene: Scene): CallSt
         return strokesThrough([from, ...way], { ends: true });
       });
       const from = ends.get(still.carrierId ?? -1) ?? start, { then } = call;
+      if (then?.type === "give_and_go") {
+        const wall = ends.get(then.to);
+        if (wall === undefined) return lines;
+        const pass = (a: Vec2, b: Vec2) => strokesThrough([a, ...roundNet(a, b), b]);
+        return [...lines, ...pass(start, wall), ...pass(wall, from), { from, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }];
+      }
       if (then === undefined) return lines;
       if (then.type === "shoot") return [...lines, { from, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }];
       const to = ends.get(then.to);

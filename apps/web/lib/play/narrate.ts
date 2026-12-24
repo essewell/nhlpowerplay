@@ -160,7 +160,8 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
           break; // the intercept / loose draw that follows says how it failed
         }
         const name = nameOf(num(d["to"]));
-        if (name !== null) say(rim ? "narrate.rim.ok" : d["setPlay"] === true ? "narrate.pass.ok.set" : "narrate.pass.ok", "good", { name });
+        if (name !== null) say(rim ? "narrate.rim.ok" : d["give"] === true ? "narrate.pass.give" : d["door"] === true ? "narrate.pass.door" : d["back"] === true ? "narrate.pass.back"
+          : d["setPlay"] === true ? "narrate.pass.ok.set" : "narrate.pass.ok", "good", { name });
         else say("narrate.unknown", "neutral");
         break;
       }

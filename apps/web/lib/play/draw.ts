@@ -71,8 +71,8 @@ export function drawingOf(snap: RunSnapshot, lines: readonly MoveLine[], next: N
   const ordered = [...lines].sort((a, b) => Number(b.id === c.id) - Number(a.id === c.id));
   const r = drawnOptions(snap.state, snap.input, ordered);
   if (!r.ok) { console.warn(`PowerPlay: this play cannot be skated: ${r.error}`); return null; }
-  const { play, keep, then } = r.value, men = layoutOf(snap.state).men;
+  const { play, give, keep, then } = r.value, men = layoutOf(snap.state).men;
   const option = (next === null ? undefined : then.find((o) => isNext(o, next))) ?? keep;
-  const ways = waysOf(men, snap.state.ppSpots, play, ordered, c.id);
+  const ways = waysOf(men, snap.state.ppSpots, thenOf(option)?.type === "give_and_go" ? give ?? play : play, ordered, c.id);
   return { option, keep, then, end: ways.get(c.id)?.at(-1) ?? men.get(c.id) ?? snap.state.puck, painted: paintedPlay(men, ways, c.id, thenOf(option)) };
 }

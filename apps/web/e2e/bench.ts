@@ -191,6 +191,8 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
         for (const man of (await menOnPage(p)).slice(0, 2)) await drawByThumb(p, man, await inside(p, man));
         await expect(drawnKey(p)).toBeVisible();
         await once("drawn");
+        await dock(p).locator('[data-pick="give_and_go"]').click();
+        await once("give and go");
         await p.locator("[data-clear]").click();
       }
     } else await once(await dock(p).getByRole("heading", { level: 2 }).innerText());
@@ -200,7 +202,7 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
     await once("playing");
   });
   await once("over");
-  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "drawn", "playing", "over"]));
+  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "drawn", "give and go", "playing", "over"]));
   return seen;
 }
 
