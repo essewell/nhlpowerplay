@@ -146,6 +146,8 @@ export type Call =
  *            it (only when the PK does)
  *   shooterId  on draw:block, draw:shot, save, miss and PP goals
  *   spot     on draw:pass of a set play: the spot the receiver shoots from
+ *   skaterId, held   on draw:skate: the man with the puck; held = he stood still while the others moved
+ *   rim      on draw:pass: it goes round the boards (x, y: where it is loose when he does not get it)
  */
 export interface RunEvent {
   i: number;
@@ -222,4 +224,5 @@ export interface CallOption {
  *   applyCall(state, input, call, callIndex): Result<RunState>   resolves the call, then auto-plays to the next pause
  *   autoPlay(state, input, policy, maxCalls): Result<RunState>   policy: (options, state) => Call
  *   replay(input, calls): Result<RunState>
+ *   drawnOptions(state, input, lines): Result<{ play, keep, then }>   a drawn play and what he can do at the end of it
  */

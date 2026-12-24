@@ -18,6 +18,8 @@ const rates: BaseRateRow[] = [
   { shot_type: "wrist", dist_bucket: 2, attempts: 1000, p_unblocked: 0.08 },
   { shot_type: "slap", dist_bucket: 2, attempts: 1000, p_unblocked: 0.06 },
   { shot_type: "snap", dist_bucket: 2, attempts: 1000, p_unblocked: 0.09 },
+  { shot_type: "wrist", dist_bucket: 1, attempts: 1000, p_unblocked: 0.12 },
+  { shot_type: "wrist", dist_bucket: 3, attempts: 1000, p_unblocked: 0.05 },
   { shot_type: "wrist", dist_bucket: 4, attempts: 1000, p_unblocked: 0.03 },
   { shot_type: "wrap-around", dist_bucket: 0, attempts: 10, p_unblocked: 0.05 },
   { shot_type: "tip-in", dist_bucket: 0, attempts: 500, p_unblocked: 0.2 },

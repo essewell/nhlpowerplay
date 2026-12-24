@@ -6,11 +6,11 @@ import { posOf, spotPos } from "./formation.ts";
 import { evaluatePause, gradeCall } from "./grader.ts";
 import { dist, rateAt, type Vec2 } from "./likelihood.ts";
 import { fnv1a, mulberry32 } from "./modes.ts";
-import { lineProblem, onIce, pathLength, pointAlong, rimRoute, throughNet, tidyLine, toIce } from "./path.ts";
+import { lineProblem, onIce, pathLength, pointAlong, rimPath, rimRoute, throughNet, tidyLine, toIce } from "./path.ts";
 import type { Result } from "./result.ts";
 import { ALL_FIXTURES, fiveOnFour, synthRates } from "./sim-fixtures.ts";
 import type { Arrival, Call, Pt, RunInput, RunState } from "./sim-types.ts";
-import { applyCall, initRun, legalCalls, priceCalls, readLines, replay } from "./sim.ts";
+import { applyCall, drawnOptions, initRun, legalCalls, priceCalls, readLines, replay } from "./sim.ts";
 import { boxLag, goalieFor, pkShape, setPlayTarget } from "./tempo.ts";
 
 function val<T>(r: Result<T>): T {
@@ -258,4 +258,65 @@ test("rateAt: equals the bucket in its middle, never jumps, and errors like base
 test("the rink: corners are round, the net is solid", () => {
   assert.ok(!onIce({ x: 96, y: 36 }) && !onIce({ x: 90, y: 0 }) && onIce({ x: 90, y: 10 }));
   for (const p of [{ x: 500, y: 500 }, { x: -9, y: -99 }, { x: 90, y: 1 }]) assert.ok(onIce(toIce(p)) || toIce(p).x === RINK.NET_X0, JSON.stringify(toIce(p)));
+});
+
+// ------------------------------------------------------------------------------------ what the screen is told
+
+test("nextShot is the best shot of the pause a pass leads to; drawnOptions prices what applyCall samples", () => {
+  let passes = 0, plays = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const input = fiveOnFour({ seed });
+    const first = initRun(input);
+    assert.ok(first.ok);
+    let s = first.value;
+    const rng = mulberry32(seed);
+    for (let n = 0; n < 12 && s.phase.kind !== "ended"; n++) {
+      const legal = legalCalls(s, input);
+      assert.ok(legal.ok);
+      const o = legal.value[Math.floor(rng() * legal.value.length)]!;
+      const next = applyCall(s, input, o.call, s.callCount);
+      assert.ok(next.ok);
+      if (s.phase.kind === "decision" && (o.call.type === "pass" || o.call.type === "skate")) {
+        const events = next.value.log.slice(s.log.length);
+        const worked = events.some((e) => (e.kind === "draw:pass" || e.kind === "draw:skate") && e.detail?.["hit"] === true);
+        if (worked && events.length === 2 && next.value.phase.kind === "decision" && next.value.pkPos.length === s.pkPos.length) {
+          const after = legalCalls(next.value, input);
+          assert.ok(after.ok);
+          const top = Math.max(0, ...after.value.filter((x) => x.call.type === "shoot").map((x) => x.p));
+          assert.ok(Math.abs((o.breakdown.nextShot ?? -1) - top) < 1e-12, `${JSON.stringify(o.call)}: ${o.breakdown.nextShot} vs ${top}`);
+          passes++;
+        }
+      }
+      if (s.phase.kind === "decision" && s.carrier.kind === "pp") {
+        const id = s.carrier.id, me = s.ppSpots.find((x) => x.id === id)!;
+        const path = tidyLine(posOf(me), [{ x: posOf(me).x + 8, y: posOf(me).y * 0.6 }], MOVE.CARRY_MAX_FT);
+        if (path.length > 0) {
+          const d = drawnOptions(s, input, [{ id, path }]);
+          assert.ok(d.ok, d.ok ? "" : d.error);
+          for (const x of [d.value.keep, ...d.value.then]) {
+            const priced = priceCalls(s, input, [x.call]);
+            assert.ok(priced.ok && priced.value.priced[0]?.option.p === x.p);
+            assert.ok(x.p <= d.value.keep.p + 1e-12, "what comes after can only lose chance");
+          }
+          plays++;
+        }
+      }
+      s = next.value;
+    }
+  }
+  assert.ok(passes > 20 && plays > 50, `${passes} passes, ${plays} plays`);
+  assert.equal(drawnOptions(val(initRun(fiveOnFour())), fiveOnFour(), []).ok, false);
+});
+
+test("rimPath runs along the boards behind the net without a jump and never through the net", () => {
+  for (const [a, b] of [[{ x: 58, y: 36 }, { x: 58, y: -36 }], [{ x: 89, y: -15 }, { x: 69, y: 30 }], [{ x: 96, y: 2 }, { x: 89, y: -15 }]] as const) {
+    const way = rimPath(a, b);
+    let at = way[0]!;
+    for (const p of way) {
+      assert.ok(Math.hypot(p.x - at.x, p.y - at.y) < 12 && p.x <= 100 && Math.abs(p.y) <= 42.5, JSON.stringify(way));
+      assert.equal(throughNet(at, p), false);
+      at = p;
+    }
+    assert.ok(Math.sign(at.y) === Math.sign(b.y), "it ends on his side");
+  }
 });

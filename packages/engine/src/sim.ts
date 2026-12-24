@@ -1059,7 +1059,7 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
     case "move": {
       const c = m.s.carrier, { play, then } = plan;
       if (c.kind !== "pp") return err("a carry without a PP carrier");
-      if (!draw(m, "skate", play.p, (hit) => ({ to: plan.to, ...(hit ? {} : { x: play.lost.x, y: play.lost.y }) }))) {
+      if (!draw(m, "skate", play.p, (hit) => ({ to: plan.to, skaterId: c.id, ...(play.distanceFt === 0 ? { held: true } : {}), ...(hit ? {} : { x: play.lost.x, y: play.lost.y }) }))) {
         m.s.puck = copyVec(play.lost);
         m.s.carrier = { kind: "loose" };
         return ok({ k: "loose" });
@@ -1246,10 +1246,86 @@ export function priceCalls(state: RunState, input: RunInput, calls?: readonly Ca
   return ok({ view: v.value.s, priced });
 }
 
-/** Options for the current phase, each priced exactly as applyCall would sample it. O(C x (D + R + S)), C <= ~60. */
+/** The state in front of whoever has the puck once a pass, a rim or a skate has worked. null for any other plan. O(S + D). */
+function stateAfter(v: View, plan: Plan): Result<RunState> | null {
+  const c = v.s.carrier;
+  if (c.kind !== "pp") return null;
+  if (plan.kind === "move") return afterPlay(v.s, plan.play, c.id, v.kill);
+  if (plan.kind !== "pass" && plan.kind !== "rim") return null;
+  const to = placeOf(v, plan.to);
+  if (!to.ok) return to;
+  const puck = posOf(to.value), arrival: Arrival = plan.kind === "rim" ? plan.arrival : { from: copyVec(v.s.puck), how: "pass", n: plan.n };
+  const pk = pkShape(puck, arrival, v.s.pkPos.length, v.kill, false, loners(v.s.ppSpots, plan.to));
+  return pk.ok ? ok({ ...v.s, puck, arrival, pkPos: pk.value, goalie: goalieFor(puck, arrival), carrier: { kind: "pp", id: plan.to } }) : pk;
+}
+
+/** Chance of the best shot from a state with the puck on a PP stick, 0 where there is none. Same price as the next pause gives it. O(C x (D + R)). */
+function bestShot(v: View): Result<number> {
+  const c = carrierOf(v);
+  if (!c.ok) return c;
+  let best = 0;
+  const screened = isScreened(v.s.ppSpots, c.value.id);
+  for (const option of legalShots(c.value.pos, v.s.arrival)) for (const corner of CORNERS) {
+    const shot = shotOdds(v.input, c.value, option, corner, v.s.pkPos, v.s.goalie, screened, v.s.arrival);
+    if (!shot.ok) return shot;
+    best = Math.max(best, shot.value.pGoal);
+  }
+  return ok(best);
+}
+
+/**
+ * Options for the current phase, each priced exactly as applyCall would sample it. Passes, rims and skates also carry
+ * `nextShot`: the best shot they open up if they work. O(C x (D + R + S)), C <= ~60, plus O(C) for each of those.
+ */
 export function legalCalls(state: RunState, input: RunInput): Result<CallOption[]> {
   const r = priceCalls(state, input);
-  return r.ok ? ok(r.value.priced.map((e) => e.option)) : r;
+  if (!r.ok) return r;
+  const v = makeView(state, input, input.gameType);
+  if (!v.ok) return v;
+  const out: CallOption[] = [];
+  for (const { option: o, plan } of r.value.priced) {
+    const s = stateAfter(v.value, plan);
+    if (s === null) { out.push(o); continue; }
+    if (!s.ok) return s;
+    const shot = bestShot({ ...v.value, s: s.value });
+    if (!shot.ok) return shot;
+    out.push({ ...o, breakdown: { ...o.breakdown, nextShot: shot.value } });
+  }
+  return ok(out);
+}
+
+/**
+ * A drawn play as it stands, priced as applyCall samples it, and everything he could do the moment he is there: a pass
+ * to each teammate, the best corner of a one-timer for each, and his own best shot. `play` says where everybody gets to.
+ * Errors when the lines cannot be skated. O(S x (D + R)).
+ */
+export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[]): Result<{ play: Played; keep: CallOption; then: CallOption[] }> {
+  const gt = validateStatic(input);
+  if (!gt.ok) return gt;
+  const v = makeView(state, input, gt.value);
+  if (!v.ok) return v;
+  const base = evaluate(v.value, { type: "move", lines });
+  if (!base.ok) return base;
+  const { option: keep, plan } = base.value, c = state.carrier;
+  if (plan.kind !== "move" || c.kind !== "pp") return err("not a drawn play");
+  const me = posOf(plan.play.spots.find((x) => x.id === c.id) ?? { id: c.id, spot: plan.to });
+  const thens: Then[][] = plan.play.spots.flatMap((x): Then[][] => {
+    if (x.id === c.id) return [];
+    const quick = legalShots(posOf(x), { from: me, how: "pass" }).includes("one_timer");
+    return [[{ type: "pass", to: x.id }], ...(quick ? [CORNERS.map((corner): Then => ({ type: "one_timer", to: x.id, corner }))] : [])];
+  });
+  thens.push(legalShots(me, plan.play.arrival).flatMap((option) => CORNERS.map((corner): Then => ({ type: "shoot", option, corner }))));
+  const then: CallOption[] = [];
+  for (const group of thens) {
+    let best: CallOption | null = null;
+    for (const t of group) {
+      const e = evaluate(v.value, { type: "move", lines, then: t });
+      if (!e.ok) return e;
+      if (best === null || e.value.option.p > best.p) best = e.value.option;
+    }
+    if (best !== null) then.push(best);
+  }
+  return ok({ play: plan.play, keep, then });
 }
 
 /**

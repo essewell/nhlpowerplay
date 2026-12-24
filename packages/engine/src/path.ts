@@ -98,8 +98,8 @@ function whole(p: Vec2): Pt {
   return [x + 0, Math.trunc(p.y) + 0];
 }
 
-/** O(1). Corners to add between a and b so the way goes round the net. */
-function roundNet(a: Vec2, b: Vec2): Vec2[] {
+/** O(1). Corners to add between a and b so the way goes round the net. Also the way a pass from behind it is drawn. */
+export function roundNet(a: Vec2, b: Vec2): Vec2[] {
   if (!throughNet(a, b)) return [];
   const mid = (RINK.NET_X0 + RINK.NET_X1) / 2, front = (p: Vec2): boolean => p.x < mid;
   if (front(a) !== front(b)) {
@@ -177,3 +177,22 @@ export function rimRoute(a: Vec2, b: Vec2): { arcFt: number; reachFt: number } |
 
 /** O(1). Where on the boards the far man picks a rim up. */
 export const rimEnd = (b: Vec2): Vec2 => (b.x > TURN_X ? toIce({ x: b.x + RINK.CORNER_R, y: b.y }) : { x: b.x, y: Math.sign(b.y) * RINK.Y_ABS_MAX });
+
+/** ft. Corners of a rim as it is drawn, and how far off the boards the puck runs. */
+const RIM_STEP_FT = 6, OFF_BOARDS_FT = 1;
+/** O(1). The point `s` feet along the boards from the middle of the end boards. The inverse of roundBoards. */
+function boardsAt(s: number, side: number): Vec2 {
+  const r = RINK.CORNER_R - OFF_BOARDS_FT, corner = QUARTER * RINK.CORNER_R, u = s - STRAIGHT_Y;
+  if (u <= 0) return { x: TURN_X + r, y: side * s };
+  if (u >= corner) return { x: TURN_X - (u - corner), y: side * (STRAIGHT_Y + r) };
+  const f = u / corner, k = r / Math.sqrt(f * f + (1 - f) * (1 - f));
+  return { x: TURN_X + (1 - f) * k, y: side * (STRAIGHT_Y + f * k) };
+}
+/** O(arc). The way of a rim, for drawing: onto the boards beside a, round behind the net, to where b picks it up. */
+export function rimPath(a: Vec2, b: Vec2): Vec2[] {
+  const from = roundBoards(a), to = roundBoards(b), side = a.y >= 0 ? 1 : -1, out: Vec2[] = [];
+  for (let s = from; s > 0; s -= RIM_STEP_FT) out.push(boardsAt(s, side));
+  for (let s = 0; s < to; s += RIM_STEP_FT) out.push(boardsAt(s, -side));
+  out.push(boardsAt(to, -side));
+  return out;
+}
