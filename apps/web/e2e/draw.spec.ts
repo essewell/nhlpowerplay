@@ -1,7 +1,7 @@
 /** Drawing a play on the ice: by thumb on a phone and by mouse on a desktop, with everybody moving and something to do at the end. */
 import { expect, test } from "@playwright/test";
 import { fillCopy } from "../lib/play/strings.ts";
-import { calls, dock, drawByThumb, drawnKey, inside, landed, menOnPage, mode, rink, RUN_TIMEOUT_MS, savedRun, toDecision } from "./bench.ts";
+import { calls, dock, drawByThumb, drawnKey, inside, landed, menOnPage, mode, resumedLine, rink, RUN_TIMEOUT_MS, savedRun, toDecision } from "./bench.ts";
 
 test.beforeEach(() => { test.setTimeout(RUN_TIMEOUT_MS); });
 
@@ -32,6 +32,15 @@ test("by thumb: two men drawn, a pass at the end, and it runs; the page never sc
   const call = (await savedRun(page, "daily"))?.calls[n];
   expect(call).toMatchObject({ type: "move", then: { type: "pass", to: Number(picked) } });
   expect(call?.type === "move" ? call.lines.map((l) => l.id) : []).toEqual([carrier.id, mate.id]);
+});
+
+test("a run you come back to says it was picked up, then says you can draw as soon as you press Skate", async ({ page }) => {
+  await toDecision(page);
+  await page.reload();
+  await expect(resumedLine(page)).toBeVisible();
+  await mode(page, "skate").tap();
+  await expect(dock(page).getByText(fillCopy("bench.read.draw"))).toBeVisible();
+  await expect(resumedLine(page)).toHaveCount(0);
 });
 
 test("with a play on the ice a tap on a teammate presets a pass to him, and a plain tap on a spot still skates there", async ({ page }) => {

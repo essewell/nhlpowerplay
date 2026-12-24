@@ -388,7 +388,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
         {intro ? <Intro snapshot={shown} onStart={start} />
           : ended ? <Ending snapshot={shown} outcome={outcome} mode={mode} />
             : board !== null ? (
-              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed ? t("pause.resume.banner") : read} pressure={pressureOf(shown)} hot={hot} disabled={snapshot.busy}
+              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed && setup.mode === FRESH_SETUP.mode ? t("pause.resume.banner") : read} pressure={pressureOf(shown)} hot={hot} disabled={snapshot.busy}
                 onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }}>
                 <Made calls={made} />
               </Dock>
