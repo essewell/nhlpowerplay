@@ -53,7 +53,7 @@ export const PLAY_COPY = {
   "bench.read.draw": "Drag any man to skate him. Tap a teammate to pass, or the net to shoot.",
   "bench.read.draw.door": "They've lost the far post. Drag a man in there.",
   "bench.coach": "Drag any man to draw where he skates.",
-  "bench.opens": "{chance} shot from there",
+  "bench.opens": "{chance} shot",
   "bench.rim.tag": "Rim",
   "bench.build.0": "The kill is set.",
   "bench.build.1": "The kill is moving.",

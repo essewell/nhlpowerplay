@@ -5,8 +5,8 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 import { applyCall, initRun, legalCalls, replay } from "@powerplay/engine/sim.ts";
-import type { Call } from "@powerplay/engine/sim-types.ts";
-import type { Mode } from "../lib/contracts.ts";
+import type { Call, RunState } from "@powerplay/engine/sim-types.ts";
+import type { Mode, RunSnapshot } from "../lib/contracts.ts";
 import { t } from "../lib/copy.ts";
 import { V1_LOAD_OPTS } from "../lib/data.ts";
 import { boardFor, FRESH_SETUP, modeCounts, MODES4, type Mode4 } from "../lib/play/choices.ts";
@@ -224,10 +224,10 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
 
 const MAX_SEEDS = 500;
 /**
- * An Endless run one call short of a goal that ends it, found by playing seeds through the engine with the same calls
- * byDock makes. Open /play/endless with it in localStorage, make call number `calls.length`, and it goes in.
+ * An Endless run that has come to a pause you want, found by playing seeds through the engine with the same calls byDock
+ * makes. `stop` sees the pause and what byDock's next call would lead to. Open /play/endless with it in localStorage.
  */
-export async function runBeforeGoal(): Promise<StoredRun> {
+async function runTo(stop: (snap: RunSnapshot, next: RunState) => boolean): Promise<StoredRun> {
   const loaded = await fixtureSource().runInput(SCENARIO_A, V1_LOAD_OPTS);
   if (!loaded.ok) throw new Error(loaded.error);
   for (let seed = 1; seed <= MAX_SEEDS; seed++) {
@@ -245,15 +245,19 @@ export async function runBeforeGoal(): Promise<StoredRun> {
       if (call === undefined) throw new Error(`seed ${seed}: nothing to call`);
       const next = applyCall(state, input, call, state.callCount);
       if (!next.ok) throw new Error(next.error);
-      if (next.value.phase.kind === "ended" && next.value.score.pp > state.score.pp) {
+      if (stop(snap, next.value)) {
         return { v: RUN_VERSION, mode: "endless", date: null, scenarioId: SCENARIO_A, seed, formation: V1_LOAD_OPTS.formation, calls: made, ended: false };
       }
       made.push(call);
       state = next.value;
     }
   }
-  throw new Error(`no goal in ${MAX_SEEDS} seeds`);
+  throw new Error(`no such pause in ${MAX_SEEDS} seeds`);
 }
+/** One call short of a goal that ends it: make call number `calls.length`, and it goes in. */
+export const runBeforeGoal = (): Promise<StoredRun> => runTo((snap, next) => next.phase.kind === "ended" && next.score.pp > snap.state.score.pp);
+/** At a pause with a rim on offer. */
+export const runAtRim = (): Promise<StoredRun> => runTo((snap) => snap.options.some((o) => o.call.type === "pass" && o.call.rim === true));
 
 /** Put a run in localStorage before the page loads, unless the page has already saved its own. */
 export async function resumeFrom(page: Page, run: StoredRun): Promise<void> {
@@ -280,5 +284,25 @@ export function overflow(page: Page): Promise<string[]> {
     return out;
   });
 }
+
+/** The widest names in the real data, so a key that holds these holds them all. */
+const LONG_NAMES = ["Nugent-Hopkins", "Ekman-Larsson", "van Riemsdyk", "Khusnutdinov", "Bouwmeester", "Marchessault"];
+/** Give the power play the longest names there are. Call before goto. */
+export async function longNames(page: Page): Promise<void> {
+  await page.route("**/scenarios/*.json", async (route) => {
+    const res = await route.fetch(), scenario = await res.json();
+    scenario.pp.skaters.forEach((k: { last: string }, i: number) => { k.last = LONG_NAMES[i % LONG_NAMES.length] ?? k.last; });
+    await route.fulfill({ response: res, json: scenario });
+  });
+}
+
+/** Words in the dock that do not fit where they stand: cut off with an ellipsis, or sticking out of their key. */
+export const cutOff = (page: Page): Promise<string[]> => dock(page).evaluate((root) => {
+  const out: string[] = [];
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("button, li, .truncate"))) {
+    if (el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1) out.push(`${el.innerText.trim().replace(/\s+/g, " ")}: ${el.scrollWidth} in ${el.clientWidth}`);
+  }
+  return out;
+});
 
 export const resumedLine = (page: Page): Locator => dock(page).getByText(t("pause.resume.banner"));

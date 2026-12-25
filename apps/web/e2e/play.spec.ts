@@ -1,10 +1,10 @@
 /** The play screen itself: what each key and tap does, a goal, the next Endless deal, and how it sits on each screen. */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { t } from "../lib/copy.ts";
 import { fillCopy } from "../lib/play/strings.ts";
 import {
-  byDock, calls, COLD_MS, dock, isPlaying, landed, mode, nextTurn, overflow, resultsKey, resumeFrom, rink, RUN_TIMEOUT_MS,
-  runBeforeGoal, savedRun, skipKey, slowTable, startDaily, startKey, toDecision, tour,
+  byDock, calls, COLD_MS, cutOff, dock, isPlaying, landed, longNames, mode, nextTurn, overflow, resultsKey, resumeFrom, rink, RUN_TIMEOUT_MS,
+  runAtRim, runBeforeGoal, savedRun, skipKey, slowTable, startDaily, startKey, toDecision, tour,
 } from "./bench.ts";
 
 /** A slowed play lasts far longer than these, so one that ends sooner was skipped. */
@@ -140,4 +140,40 @@ test("nothing sticks out sideways on any screen of a run, and the dock sits wher
     await page.setViewportSize(home);
     await expect.poll(() => overflow(page), { message: `${screen} back at the phone` }).toEqual([]);
   });
+});
+
+/** The narrowest phone we size for, a common one, and a Pixel with Chrome's bars showing. */
+const PHONES = [{ width: 360, height: 740 }, { width: 390, height: 844 }, { width: 412, height: 780 }];
+
+/** A key with a name on two lines and its chance under them. */
+const TWO_LINES_PX = 70;
+async function expectFits(page: Page, screen: string): Promise<void> {
+  const home = page.viewportSize();
+  if (home === null) throw new Error("no viewport");
+  for (const size of PHONES) {
+    await page.setViewportSize(size);
+    await expect.poll(() => cutOff(page), { message: `${screen} at ${size.width}` }).toEqual([]);
+    const tallest = await calls(page).evaluateAll((keys) => Math.max(0, ...keys.map((k) => k.getBoundingClientRect().height)));
+    expect(tallest, `${screen} at ${size.width}: a name takes two lines at most`).toBeLessThanOrEqual(TWO_LINES_PX);
+  }
+  if (screen === "pass") await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: "the pass board does not scroll on a Pixel" }).toBeLessThanOrEqual(1);
+  await page.setViewportSize(home);
+}
+
+test("the longest names there are fit every key on a phone, whole", async ({ page }) => {
+  await longNames(page);
+  await tour(page, async (screen) => {
+    if (screen === "pass") await expect(calls(page).filter({ hasText: /Hopkins|Larsson|Riemsdyk/ }).first()).toBeVisible();
+    await expectFits(page, screen);
+  });
+});
+
+test("and a rim to one of them, the longest call there is", async ({ page }) => {
+  await longNames(page);
+  await resumeFrom(page, await runAtRim());
+  await page.goto("/play/endless");
+  expect(await nextTurn(page)).toBe("call");
+  await mode(page, "pass").click();
+  await expect(page.locator('[data-call^="rim"]').first()).toBeVisible();
+  await expectFits(page, "a rim");
 });
