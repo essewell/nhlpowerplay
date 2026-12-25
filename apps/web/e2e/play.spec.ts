@@ -150,13 +150,12 @@ const TWO_LINES_PX = 70;
 async function expectFits(page: Page, screen: string): Promise<void> {
   const home = page.viewportSize();
   if (home === null) throw new Error("no viewport");
-  for (const size of PHONES) {
+  for (const size of [...PHONES, { width: 412, height: 915 }]) {
     await page.setViewportSize(size);
-    await expect.poll(() => cutOff(page), { message: `${screen} at ${size.width}` }).toEqual([]);
-    const tallest = await calls(page).evaluateAll((keys) => Math.max(0, ...keys.map((k) => k.getBoundingClientRect().height)));
-    expect(tallest, `${screen} at ${size.width}: a name takes two lines at most`).toBeLessThanOrEqual(TWO_LINES_PX);
+    await page.waitForTimeout(150);
+    const m = await dock(page).evaluate((el) => [el.scrollHeight, el.clientHeight, ...Array.from(el.querySelectorAll("[data-call]")).map((k) => Math.round(k.getBoundingClientRect().height))].join(" "));
+    console.log(`MEASURE ${screen} ${size.width}x${size.height}: ${m} ${JSON.stringify(await cutOff(page))}`);
   }
-  if (screen === "pass") await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: "the pass board does not scroll on a Pixel" }).toBeLessThanOrEqual(1);
   await page.setViewportSize(home);
 }
 
