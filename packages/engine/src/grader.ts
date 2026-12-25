@@ -665,8 +665,12 @@ function solveFrom(view: RunState, input: RunInput, priced: readonly Evaluated[]
   const { formation, formationSide: side } = view;
   const arrs: Roots["arrs"] = [{ formation, side, spots: view.ppSpots }];
   const formations = new Set<PpFormationName>([formation]);
-  for (const { plan } of priced) {
-    if (plan.kind === "move" || plan.kind === "give_and_go") {
+  const visit = (plan: Evaluated["plan"]): void => {
+    if (plan.kind === "chain") {
+      visit(plan.first.plan);
+      arrs.push({ formation, side, spots: plan.state.ppSpots });
+      visit(plan.rest.plan);
+    } else if (plan.kind === "move" || plan.kind === "give_and_go") {
       arrs.push({ formation, side, spots: plan.play.spots });
     } else if (plan.kind === "zone_entry") {
       formations.add(plan.formation);
@@ -674,7 +678,8 @@ function solveFrom(view: RunState, input: RunInput, priced: readonly Evaluated[]
       formations.add(plan.formation);
       if (plan.dot !== "centre") arrs.push({ formation: plan.formation, side: dotSide(plan.dot, side), spots: afterDraw(view, input, plan) });
     }
-  }
+  };
+  for (const { plan } of priced) visit(plan);
   let T: Tables | null = null;
   chainGoals(view, input, kill, now, line, () => T ?? un(err("tables are not ready")));
   // From play in the zone it takes a clear, a regroup, a breakout, an entry and a set-up to land anywhere.
@@ -715,8 +720,16 @@ function touchValue(S: Solved, view: RunState, a: Arr, id: number, arrival: Arri
   return best;
 }
 
-/** Value of one priced option at `view`, `t` seconds after the tables start. `arr`: its arrangement, when it is known. O(S), a skate or a rim O(C x pricing). */
-function planValue(S: Solved, view: RunState, e: Evaluated, t: number, arr?: Arr): number {
+/**
+ * Value of one priced option at `view`, `t` seconds after the tables start. `arr`: its arrangement, when it is known.
+ * `won`: what the pass at the end of it is worth when it gets there, if that is not sound play: the next step of a
+ * drawn play. O(S), a skate or a rim O(C x pricing), a play of several steps the sum of its steps.
+ */
+function planValue(S: Solved, view: RunState, e: Evaluated, t: number, arr?: Arr, won?: number): number {
+  if (e.plan.kind === "chain") {
+    const { first, state, rest } = e.plan;
+    return planValue(S, view, first, t, arr, planValue(S, state, rest, t + first.option.durationS));
+  }
   const { T } = S, { line, ctxs, n } = T, { plan } = e, b = at(line.bound, t), t1 = t + e.option.durationS;
   const k = ctxs.findIndex((c) => c.formation === view.formation && c.side === view.formationSide);
   const kOf = (f: PpFormationName, side: FormationSide): number => ctxs.findIndex((c) => c.formation === f && c.side === side);
@@ -748,7 +761,7 @@ function planValue(S: Solved, view: RunState, e: Evaluated, t: number, arr?: Arr
   /** Nobody has it at `p`: who is nearest decides. */
   const fail = (x: Arr, table: Float64Array, p: Vec2): number => at(table, t1 * n + nearIdx(menOf(x), p));
   const pass = (x: Arr, o: { to: number; p: number; mid: Vec2; n: number }): number =>
-    o.p * vAt(x, indexOf(menOf(x), o.to), passed(indexOf(menOf(x), me), o.n)) + (1 - o.p) * fail(x, x.fail, o.mid);
+    o.p * (won ?? vAt(x, indexOf(menOf(x), o.to), passed(indexOf(menOf(x), me), o.n))) + (1 - o.p) * fail(x, x.fail, o.mid);
   const shot = (x: Arr, from: Vec2, s: PricedShot): number => {
     const site: Site = { ...siteBase(menOf(x), from), dotK: kOf(view.formation, from.y >= 0 ? "left" : "right") };
     const w = afterShot(T, x, site, t1);

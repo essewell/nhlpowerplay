@@ -56,7 +56,7 @@ import {
 } from "./tempo.ts";
 import type {
   Arrival, BreakoutMethod, Call, CallOption, EndDetail, EndReason, EntryLane, EntryMethod, FaceoffDot, FaceoffTarget, GameType,
-  MoveLine, PpFormationName, RunEvent, RunInput, RunState, Then,
+  MoveLine, PpFormationName, RunEvent, RunInput, RunState, Step, Then,
 } from "./sim-types.ts";
 
 /** Chooses a call from the options offered; used by autoPlay (bots, fuzzers, grader rollouts). */
@@ -327,6 +327,7 @@ interface Sim {
   s: RunState;
   abs: number;           // absolute second of s.clock
   ci: number | null;     // callIndex attributed to logged events (null = auto-played)
+  sure?: true;           // every draw comes off: what a step leads to when it works
 }
 
 /** Copy of a RunState deep enough that mutating the copy never touches the original. O(size). */
@@ -363,6 +364,7 @@ type Detail = Record<string, string | number | boolean>;
 
 /** O(1). Bernoulli(p) compared as integers; logged with p and u. `detail` may depend on the outcome (who got the puck). */
 function draw(m: Sim, name: string, p: number, detail: Detail | ((hit: boolean) => Detail) = {}): boolean {
+  if (m.sure === true) return true;
   const { q, u } = nextQuantum(m);
   const hit = q < Math.round(p * PROB_QUANTUM);
   log(m, `draw:${name}`, { p, u, detail: { ...(typeof detail === "function" ? detail(hit) : detail), hit } });
@@ -568,6 +570,8 @@ export type Plan =
   | { kind: "pass"; to: number; p: number; mid: Vec2; n: number }
   | { kind: "rim"; to: number; p: number; arrival: NonNullable<Arrival>; end: Vec2 }
   | { kind: "move"; to: SpotName; play: Played; then: ThenPlan | null }
+  /** `rest` is run from `state`, which `first` leaves behind when its pass gets to `to`. */
+  | { kind: "chain"; to: number; first: Evaluated; state: RunState; rest: Evaluated }
   /** `give`: the pass to `to`, `back`: the one to the shooter, who is where `play` leaves him; the kill is at `pkPos` in between. */
   | { kind: "give_and_go"; to: number; play: Pick<Played, "spots" | "seconds" | "arrival">; pkPos: Vec2[]; give: { p: number; mid: Vec2 }; back: { p: number; mid: Vec2 }; shot: PricedShot; door: boolean }
   | { kind: "shoot"; shooterId: number; at: Vec2; shot: PricedShot }
@@ -711,8 +715,10 @@ export function evaluate(v: View, call: Call): Result<Evaluated> {
       if (ph.kind !== "decision") return wrongPhase();
       const c = carrierOf(v);
       if (!c.ok) return c;
+      if (call.more !== undefined) return evaluateChain(v, call, call.more);
       if (isObj(call.then) && call.then.type === "give_and_go") return evaluateGive(v, c.value, call, call.then);
-      const r = playMove(v.s.ppSpots, c.value, call.lines, v.s.pkPos, v.kill, v.s.arrival);
+      const r = Array.isArray(call.lines) && call.lines.length === 0 && call.then !== undefined ? ok(standing(v, c.value))
+        : playMove(v.s.ppSpots, c.value, call.lines, v.s.pkPos, v.kill, v.s.arrival);
       if (!r.ok) return r;
       const play = r.value, to = play.spots.find((x) => x.id === c.value.id)?.spot;
       if (to === undefined) return err("the carrier has no place after the play");
@@ -798,11 +804,48 @@ export function afterPlay(s: RunState, play: Pick<Played, "spots" | "arrival">, 
   return ok({ ...s, ppSpots: play.spots, puck, arrival: play.arrival, pkPos: pk.value, goalie: goalieFor(puck, play.arrival, commit), carrier: { kind: "pp", id: carrierId } });
 }
 
+/** A step without lines: everybody stays where he is, and nothing can go wrong before he acts. O(1). */
+const standing = (v: View, me: Skater): Played =>
+  ({ p: 1, seconds: 0, distanceFt: 0, pathThreat: 0, spots: v.s.ppSpots, arrival: v.s.arrival, lost: me.pos });
+
+/** Did the pass of a step get to `to`, with play going on? O(1). */
+const arrived = (s: RunState, to: number): boolean => s.phase.kind === "decision" && s.carrier.kind === "pp" && s.carrier.id === to && s.arrival?.how === "pass";
+
+/** The very pause a step leads to when its pass gets there, clock and penalties included. null: play is stopped first. O(K^3 + S^2 + D). */
+function stepped(v: View, e: Evaluated, to: number): Result<RunState | null> {
+  const abs = absS(v.s.clock, v.gt);
+  if (!abs.ok) return abs;
+  const m: Sim = { input: v.input, gt: v.gt, kill: v.kill, s: cloneState({ ...v.s, log: [] }), abs: abs.value, ci: null, sure: true };
+  const r = timed(m, e.option.durationS, "move", () => resolvePlan(m, e.plan));
+  return !r.ok ? r : ok(arrived(m.s, to) ? m.s : null);
+}
+
+/** The steps of a play one after the other: each is worth what it would be as a call of its own, made from where the one before it leaves everybody. O(steps x evaluate). */
+function evaluateChain(v: View, call: Extract<Call, { type: "move" }>, more: unknown): Result<Evaluated> {
+  if (!Array.isArray(more) || more.length === 0 || more.length >= MOVE.STEPS_MAX) return err(`a drawn play has at most ${MOVE.STEPS_MAX} steps`);
+  const [head, ...tail] = more as readonly unknown[];
+  if (!isObj(head)) return err("a step must be an object");
+  if (!isObj(call.then) || call.then.type !== "pass") return err("only a pass can be followed by another step");
+  const { to } = call.then, first = evaluate(v, { type: "move", lines: call.lines, then: call.then });
+  if (!first.ok) return first;
+  const s = stepped(v, first.value, to);
+  if (!s.ok) return s;
+  if (s.value === null) return err("play stops before the next step");
+  const w = makeView(s.value, v.input, v.gt);
+  if (!w.ok) return w;
+  const step = head as unknown as Step;
+  const rest = evaluate(w.value, { type: "move", lines: step.lines, ...(step.then === undefined ? {} : { then: step.then }), ...(tail.length === 0 ? {} : { more: tail as Step[] }) });
+  if (!rest.ok) return rest;
+  const a = first.value.option, b = rest.value.option;
+  return ok({ option: { call, p: a.p * b.p, breakdown: { ...b.breakdown, leadP: a.p }, durationS: a.durationS + b.durationS, cutByClock: b.cutByClock },
+    plan: { kind: "chain", to, first: first.value, state: s.value, rest: rest.value } });
+}
+
 /** The preset action of a drawn play, from where the play leaves everybody. A shot is committed on the way in, so the goalie reads it late. O(S + D + R). */
 function evaluateThen(v: View, play: Played, then: Then): Result<{ plan: ThenPlan; p: number; breakdown: Record<string, number>; seconds: number }> {
   if (then === null || typeof then !== "object" || v.s.carrier.kind !== "pp") return err("invalid preset action");
   const id = v.s.carrier.id, passS = KILL[v.kill].PASS_S;
-  const s = afterPlay(v.s, play, id, v.kill, then.type === "shoot");
+  const s = afterPlay(v.s, play, id, v.kill, then.type === "shoot" && play.seconds > 0);
   if (!s.ok) return s;
   const w: View = { ...v, s: s.value }, me = ppSkaterAt(w, id);
   if (!me.ok) return me;
@@ -1103,7 +1146,7 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
     case "move": {
       const c = m.s.carrier, { play, then } = plan;
       if (c.kind !== "pp") return err("a carry without a PP carrier");
-      if (!draw(m, "skate", play.p, (hit) => ({ to: plan.to, skaterId: c.id, ...(play.distanceFt === 0 ? { held: true } : {}), ...(hit ? {} : { x: play.lost.x, y: play.lost.y }) }))) {
+      if (play.seconds > 0 && !draw(m, "skate", play.p, (hit) => ({ to: plan.to, skaterId: c.id, ...(play.distanceFt === 0 ? { held: true } : {}), ...(hit ? {} : { x: play.lost.x, y: play.lost.y }) }))) {
         m.s.puck = copyVec(play.lost);
         m.s.carrier = { kind: "loose" };
         return ok({ k: "loose" });
@@ -1121,6 +1164,7 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
       const recv = placeOf(m, then.to);
       return recv.ok ? shotChain(m, then.to, posOf(recv.value), then.shot) : recv;
     }
+    case "chain": return err("a chain is run step by step");
     case "give_and_go": {
       const c = m.s.carrier;
       if (c.kind !== "pp") return err("a give-and-go without a PP carrier");
@@ -1178,6 +1222,15 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
       if (draw(m, "breakout", plan.p, { method: plan.method })) return toZoneEntry(m);
       return ok({ k: "clear" });
   }
+}
+
+/** The player's call as a timed step, or its steps one after the other for as long as the passes get there. O(steps x timed). */
+function runCall(m: Sim, e: Evaluated): Result<Action | null> {
+  if (e.plan.kind !== "chain") return timed(m, e.option.durationS, e.option.call.type, () => resolvePlan(m, e.plan));
+  const { first, rest, to } = e.plan, r = runCall(m, first);
+  if (!r.ok || r.value !== null || !arrived(m.s, to)) return r;
+  log(m, "next", { p: rest.option.p, detail: callDetail(rest.option.call) });
+  return runCall(m, rest);
 }
 
 /** One auto-played follow-up. O(K^3 + S^2 + D). */
@@ -1355,41 +1408,69 @@ export function legalCalls(state: RunState, input: RunInput): Result<CallOption[
  * A drawn play as it stands, priced as applyCall samples it, and everything he could do the moment he is there: a pass
  * to each teammate, the best corner of a one-timer for each, his own best shot, and a give-and-go off each when he has a
  * line himself. `play` says where everybody gets to; `give` the same for a give-and-go, which leaves more time to skate.
- * Errors when the lines cannot be skated. O(S x (D + R)).
+ * `before`: the steps already drawn, all ending in a pass; the options are then the whole play, first step to last, and
+ * `state` is what the last of them starts from. `keep` is null with no lines: he would be doing nothing.
+ * Errors when the lines cannot be skated or play stops before this step. O(steps x evaluate + S x (D + R)).
  */
-export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[]): Result<{ play: Played; give: Pick<Played, "spots" | "seconds"> | null; keep: CallOption; then: CallOption[] }> {
+export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[], before: readonly Step[] = []):
+Result<{ play: Played; give: Pick<Played, "spots" | "seconds"> | null; keep: CallOption | null; then: CallOption[]; state: RunState }> {
   const gt = validateStatic(input);
   if (!gt.ok) return gt;
-  const v = makeView(state, input, gt.value);
+  let v = makeView(state, input, gt.value);
   if (!v.ok) return v;
-  const base = evaluate(v.value, { type: "move", lines });
-  if (!base.ok) return base;
-  const { option: keep, plan } = base.value, c = state.carrier;
-  if (plan.kind !== "move" || c.kind !== "pp") return err("not a drawn play");
-  const me = posOf(plan.play.spots.find((x) => x.id === c.id) ?? { id: c.id, spot: plan.to });
-  const thens: Then[][] = plan.play.spots.flatMap((x): Then[][] => {
-    if (x.id === c.id) return [];
-    const quick = legalShots(posOf(x), { from: me, how: "pass" }).includes("one_timer");
+  if (before.length >= MOVE.STEPS_MAX) return err(`a drawn play has at most ${MOVE.STEPS_MAX} steps`);
+  const led: CallOption[] = [];
+  for (const step of before) {
+    if (step.then?.type !== "pass") return err("only a pass can be followed by another step");
+    const e = evaluate(v.value, { type: "move", ...step });
+    if (!e.ok) return e;
+    const s = stepped(v.value, e.value, step.then.to);
+    if (!s.ok) return s;
+    if (s.value === null) return err("play stops before the next step");
+    v = makeView(s.value, input, gt.value);
+    if (!v.ok) return v;
+    led.push(e.value.option);
+  }
+  const w = v.value, [head, ...rest] = before;
+  const whole = (o: CallOption, then?: Then): CallOption => (head === undefined ? o : {
+    ...o, p: led.reduceRight((p, x) => x.p * p, o.p), durationS: led.reduce((s, x) => s + x.durationS, o.durationS),
+    call: { type: "move", ...head, more: [...rest, { lines, ...(then === undefined ? {} : { then }) }] },
+  });
+  const me = carrierOf(w);
+  if (!me.ok) return me;
+  const { id } = me.value;
+  let play: Played, keep: CallOption | null = null;
+  if (lines.length === 0) play = standing(w, me.value);
+  else {
+    const base = evaluate(w, { type: "move", lines });
+    if (!base.ok) return base;
+    if (base.value.plan.kind !== "move") return err("not a drawn play");
+    play = base.value.plan.play;
+    keep = whole(base.value.option);
+  }
+  const end = play.spots.find((x) => x.id === id), at = end === undefined ? me.value.pos : posOf(end);
+  const thens: Then[][] = play.spots.flatMap((x): Then[][] => {
+    if (x.id === id) return [];
+    const quick = legalShots(posOf(x), { from: at, how: "pass" }).includes("one_timer");
     return [[{ type: "pass", to: x.id }], ...(quick ? [CORNERS.map((corner): Then => ({ type: "one_timer", to: x.id, corner }))] : [])];
   });
-  thens.push(legalShots(me, plan.play.arrival).flatMap((option) => CORNERS.map((corner): Then => ({ type: "shoot", option, corner }))));
+  thens.push(legalShots(at, play.arrival).flatMap((option) => CORNERS.map((corner): Then => ({ type: "shoot", option, corner }))));
   // Whoever gives it back, he shoots from the same place: ask once.
-  const skater = ppSkaterAt(v.value, c.id);
-  const away = skater.ok && lines.some((l) => l.id === c.id) && legalShots(me, { from: NET, how: "pass" }).includes("one_timer")
-    ? giveAway(v.value.s.ppSpots, skater.value, lines, v.value.kill, v.value.s.arrival) : null;
+  const away = lines.some((l) => l.id === id) && legalShots(at, { from: NET, how: "pass" }).includes("one_timer")
+    ? giveAway(w.s.ppSpots, me.value, lines, w.kill, w.s.arrival) : null;
   const give = away?.ok === true ? away.value : null;
-  if (give !== null) for (const x of give.spots) if (x.id !== c.id) thens.push(CORNERS.map((corner): Then => ({ type: "give_and_go", to: x.id, corner })));
+  if (give !== null) for (const x of give.spots) if (x.id !== id) thens.push(CORNERS.map((corner): Then => ({ type: "give_and_go", to: x.id, corner })));
   const then: CallOption[] = [];
   for (const group of thens) {
-    let best: CallOption | null = null;
+    let best: { o: CallOption; t: Then } | null = null;
     for (const t of group) {
-      const e = evaluate(v.value, { type: "move", lines, then: t });
+      const e = evaluate(w, { type: "move", lines, then: t });
       if (!e.ok) return e;
-      if (best === null || e.value.option.p > best.p) best = e.value.option;
+      if (best === null || e.value.option.p > best.o.p) best = { o: e.value.option, t };
     }
-    if (best !== null) then.push(best);
+    if (best !== null) then.push(whole(best.o, best.t));
   }
-  return ok({ play: plan.play, give, keep, then });
+  return ok({ play, give, keep, then, state: w.s });
 }
 
 /**
@@ -1414,7 +1495,7 @@ export function applyCall(state: RunState, input: RunInput, call: Call, callInde
   m.s.callCount++;
   m.s.justScored = false;
   log(m, "call", { p: ev.value.option.p, detail: callDetail(call) });
-  let next = timed(m, ev.value.option.durationS, call.type, () => resolvePlan(m, ev.value.plan));
+  let next = runCall(m, ev.value);
   m.ci = null;
   // Loop guard that a legitimate run can never hit: every timed auto step uses >= 1 s and the run
   // ends with the advantage, so allow one step per remaining PP second on top of the base cap.
