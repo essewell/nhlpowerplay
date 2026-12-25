@@ -198,7 +198,7 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
       for (const m of MODES4) {
         if (seen.includes(m) || !(await mode(p, m).isEnabled())) continue;
         await mode(p, m).click();
-        await expect(m === "skate" ? p.getByText(fillCopy("bench.coach")) : p.locator("[data-tag]").first()).toBeVisible();
+        await expect(m === "skate" ? p.getByText(fillCopy("bench.read.draw")) : p.locator("[data-tag]").first()).toBeVisible();
         await once(m);
         if (m !== "skate") continue;
         for (const man of (await menOnPage(p)).slice(0, 2)) await drawByThumb(p, man, await inside(p, man));

@@ -21,8 +21,10 @@ as charming and true, where fake-realistic skating would read as cheap.
 1. **The rink never leaves the screen** from the opening draw to the final horn. No screen swaps during a run.
 2. **Calls are made on the ice.** Tap a teammate to pass, a peg to skate, the net to shoot. The dock under the rink holds
    the same calls as real buttons for keyboard, screen readers and anyone who prefers a list.
-   On Skate, drag any of your men to draw his line: yellow for the puck, white for the rest, dashed for what he does when
-   he gets there. Time stops while you draw, then everybody goes at once.
+   Drag any of your men, from any board but Shoot, to draw his line: yellow for the puck, white for the rest, dashed for
+   what he does when he gets there. Time stops while you draw, then everybody goes at once. A step that ends in a pass can
+   be followed by another, up to four: the table plays the step through, and you draw on from there.
+   Until you have drawn once, a fingertip on the ice shows how.
 3. **One thing is loud at a time.** Play is quiet cobalt and ice. Yellow means "yours / do this". Red is saved for the
    goal lamp, lines, and against.
 4. **Every number is the engine's.** Modeled numbers are labelled as estimates.
@@ -37,6 +39,9 @@ No gradients on UI, no soft card shadows, no glass. Shadows are hard and offset 
 Both sides wear their own team's colours for that season (Emmett's decision, 2026-12-22; before that you were always
 yellow and the kill always blue). Home in colour, road in white, so any two teams stay easy to tell apart. Your men stand
 on yellow pegs, theirs on dark ones. `lib/stage/kits.ts`
+Your men have their names under them, and every name in the dock carries the number on his sweater.
+The crowd is blues and whites with a little red, and the dock is plain `room`: yellow, green and orange stay for things
+that mean something.
 Grades: best `#1FA971` tick, close `#FFC61A` dot, costly `#F07A24` triangle, miss `#D3202E` cross. Always icon + word.
 
 ## Type

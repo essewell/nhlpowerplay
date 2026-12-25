@@ -55,7 +55,7 @@ const MINOR_S = 120;
 const MADE_SHOWN = 6;
 
 const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_min(380px,46vw)] side:grid-rows-[auto_minmax(0,1fr)]";
-const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
+const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
 
 /** What just happened, while it plays and until the next call. */
 interface Outcome { call: string; review: CallReview | null; better: string | null; narration: Narration | null; shown: boolean }
@@ -411,8 +411,8 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
     : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
   const titleNum = board?.kind === "decision" && carrier !== null ? String(playerLabel(shown, carrier.id).number ?? "") : undefined;
-  const read = (board?.drawn === undefined ? null : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? drawRead(shown) : null)
-    ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
+  const read = (board?.sketch === undefined ? null : setup.before.length > 0 && setup.lines.length === 0 && carrier !== null ? fillCopy("bench.step.read", { name: playerLabel(shown, carrier.id).lastName }) : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? drawRead(shown) : null)
+    ?? (lesson !== null ? fillCopy("bench.coach") : null) ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
 
   return (
     <main className={FRAME} onPointerDown={() => sound().unlock()}>
@@ -423,7 +423,6 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
         {board !== null && view !== null && !gliding && !walking && !snapshot.busy && (!skating || board.kind !== "decision" || board.drawn !== undefined) ? (
           <IceTags choices={board.choices} view={view} hot={hot} disabled={false} onPick={pick} onHot={setHot} />
         ) : null}
-        {lesson !== null ? <p className="plate-deep pointer-events-none absolute bottom-2 left-1/2 m-0 -translate-x-1/2 whitespace-nowrap px-3 py-1 text-[15px] font-bold">{fillCopy("bench.coach")}</p> : null}
         {playing && outcome !== null && !goal ? <Stamp outcome={outcome} /> : null}
         {goal ? (
           <div className={cx("pointer-events-none absolute inset-x-0 flex flex-col items-center gap-3", ended ? "bottom-4" : "top-[34%] -translate-y-1/2")}>
