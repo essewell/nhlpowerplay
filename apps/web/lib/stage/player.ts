@@ -255,7 +255,7 @@ export class StagePlayer {
       this.tableKey = "";
       paintTable(ctx, view, scene);
     } else {
-      const key = `${this.station.at}|${JSON.stringify(cam)}|${scene.house.toFixed(2)}`;
+      const key = `${this.station.at}|${JSON.stringify(cam)}|${scene.house.toFixed(2)}|${scene.kits.crowd.join()}`;
       if (key !== this.tableKey) {
         this.tableKey = key;
         tableCtx.setTransform(dpr, 0, 0, dpr, 0, 0);

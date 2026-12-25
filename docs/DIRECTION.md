@@ -40,8 +40,9 @@ Both sides wear their own team's colours for that season (Emmett's decision, 202
 yellow and the kill always blue). Home in colour, road in white, so any two teams stay easy to tell apart. Your men stand
 on yellow pegs, theirs on dark ones. `lib/stage/kits.ts`
 Your men have their names under them, and every name in the dock carries the number on his sweater.
-The crowd is blues and whites with a little red, and the dock is plain `room`: yellow, green and orange stay for things
-that mean something.
+The crowd leans to the home team (`kits.ts`): half the seats in its sweater, a few in its trim, a few road fans, the rest
+in white and grey. It sits dim until a goal, so it never competes with the ice. The dock is plain `room`, and yellow there
+means you can press it. A table with no game on it keeps a blue and white crowd.
 Grades: best `#1FA971` tick, close `#FFC61A` dot, costly `#F07A24` triangle, miss `#D3202E` cross. Always icon + word.
 
 ## Type

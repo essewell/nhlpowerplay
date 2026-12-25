@@ -111,7 +111,7 @@ const hop = (s: Scene) => (i: number): number => (s.cheer <= 0 ? 0 : s.cheer * M
 
 /** The parts that only change with the camera (and the crowd's hop). Cache this layer while both are still. */
 export function paintTable(ctx: Ctx, view: View, scene: Scene): void {
-  drawTable(ctx, view, hop(scene), scene.house);
+  drawTable(ctx, view, hop(scene), scene.kits.crowd, scene.house);
 }
 
 export function paintAction(ctx: Ctx, view: View, scene: Scene): void {

@@ -6,7 +6,7 @@ import { applyCall } from "@powerplay/engine/sim.ts";
 import { pauses } from "../testing/pauses.ts";
 import { killStyleOf } from "@powerplay/engine/tempo.ts";
 import { choreograph, stillScene, type StillOpts, type Timeline } from "./choreo.ts";
-import { PLAIN } from "./kits.ts";
+import { kitsFor, PLAIN } from "./kits.ts";
 import { StagePlayer } from "./player.ts";
 
 const FRAME_MS = 16;
@@ -140,6 +140,24 @@ test("the table is drawn at the screen's pixel density from the first frame on, 
   frames(tl.duration);
   assert.ok(set.length > 1 && set.flat().every(Number.isFinite), "every transform is one the canvas accepts");
   assert.ok(set.some((m) => m[4] !== 0), "and the goal still shakes the table");
+});
+
+test("the next game brings its own crowd, though the camera has not moved, and a table at rest is not repainted", () => {
+  const { prev } = timeline(false);
+  let fills = new Set<unknown>();
+  const pen = new Proxy(() => brush, { get: (_t, k) => Reflect.get(brush as object, k), set: (_t, k, v) => { if (k === "fillStyle") fills.add(v); return true; } });
+  Object.defineProperty(globalThis, "document", { value: { createElement: () => canvas(pen) }, configurable: true, writable: true });
+  const p = new StagePlayer(canvas(brush), {});
+  const seats = (pp: string, pk: string): Set<unknown> => {
+    fills = new Set();
+    p.hold(stillScene(prev, { ...OPTS, kits: kitsFor({ teams: { pp, pk }, season: 2019, home: "pp" }) }, 1), { at: "bench" }, null);
+    frames(FRAME_MS * 3);
+    return fills;
+  };
+  const dallas = seats("DAL", "STL");
+  assert.equal(seats("DAL", "STL").size, 0, "nothing changed");
+  const philly = seats("PHI", "STL");
+  assert.ok(dallas.size > 0 && [...philly].some((c) => !dallas.has(c)), "new coats");
 });
 
 /** Where every puck is drawn, frame by frame: it is the only thing painted in this black. */

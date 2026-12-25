@@ -3,6 +3,7 @@
  * camera can go anywhere. Pure drawing, O(markings) per call; Stage caches the result while the camera is still.
  */
 import { depthOf, project, type View } from "./camera.ts";
+import type { Kits } from "./kits.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 
 export const RINK = { endX: 100, halfW: 42.5, cornerR: 28, nearX: -34, blueX: 25, goalX: 89, boardH: 4.6 } as const;
@@ -183,22 +184,21 @@ function drawBoards(ctx: Ctx, v: View): void {
   ctx.stroke();
 }
 
-/** Blues, white and a little red: yellow is what you can press, and nothing up there is. */
-const CROWD_COATS = [[42, 91, 224], [36, 66, 168], [251, 251, 246], [96, 128, 206], [211, 32, 46], [28, 52, 138], [160, 178, 214]] as const;
 const CROWD_FACE = [244, 217, 184] as const;
-/** The house lights are down: every row is dimmed toward the room colour. */
+/** The house lights are down: every row is dimmed halfway to the room colour and halfway to a dark print of its own, so a team's colour still reads. */
 const ROOM_RGB = [15, 34, 108] as const;
+const OWN_DARK = 0.45;
 const dim = (c: readonly [number, number, number], light: number): string =>
-  `rgb(${c.map((v, i) => Math.round((ROOM_RGB[i] ?? 0) + (v - (ROOM_RGB[i] ?? 0)) * light)).join(",")})`;
+  `rgb(${c.map((v, i) => Math.round(v * light + ((ROOM_RGB[i] ?? 0) + v * OWN_DARK) * 0.5 * (1 - light))).join(",")})`;
 const CROWD_ROWS = 7;
 /** Seats either side of centre: enough to fill an ultrawide frame. */
 const CROWD_HALF = 34;
 
 /**
  * The printed crowd behind the end boards: one litho sheet standing up behind the glass. `lift(i)` is each
- * spectator's hop in feet (0 when calm); `house` 0..1 brings the house lights up (a goal).
+ * spectator's hop in feet (0 when calm); `coats` is what they wear (kits.ts); `house` 0..1 brings the house lights up (a goal).
  */
-export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, house = 0): void {
+export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, coats: Kits["crowd"], house = 0): void {
   for (let row = CROWD_ROWS - 1; row >= 0; row--) {
     const x = RINK.endX + 4 + row * 3.6, z = RINK.boardH - 1 + row * 3.1;
     const step = 4.4;
@@ -209,7 +209,7 @@ export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, house 
       if (p.x < -20 || p.x > v.vp.w + 20) continue;
       const s = p.s;
       const light = (0.62 - row * 0.075) * (1 - house) + house * (1 - row * 0.04);
-      ctx.fillStyle = dim(CROWD_COATS[h % CROWD_COATS.length] ?? CROWD_FACE, light);
+      ctx.fillStyle = dim(coats[h % coats.length] ?? CROWD_FACE, light);
       ctx.beginPath();
       ctx.ellipse(p.x, p.y + s * 0.4, s * 2.1, s * 2.6, 0, Math.PI, Math.PI * 2);
       ctx.rect(p.x - s * 2.1, p.y + s * 0.3, s * 4.2, s * 2.4);
@@ -219,7 +219,7 @@ export function drawCrowd(ctx: Ctx, v: View, lift: (i: number) => number, house 
       ctx.arc(p.x, p.y - s * 2.6, s * 1.25, 0, Math.PI * 2);
       ctx.fill();
       if (h % 3 === 0) {
-        ctx.fillStyle = dim(CROWD_COATS[(h + 2) % CROWD_COATS.length] ?? CROWD_FACE, light);
+        ctx.fillStyle = dim(coats[(h + 2) % coats.length] ?? CROWD_FACE, light);
         ctx.beginPath();
         ctx.arc(p.x, p.y - s * 2.9, s * 1.3, Math.PI, Math.PI * 2);
         ctx.fill();
@@ -238,9 +238,9 @@ function drawCasing(ctx: Ctx, v: View): void {
   ctx.fill();
 }
 
-export function drawTable(ctx: Ctx, v: View, lift: (i: number) => number, house = 0): void {
+export function drawTable(ctx: Ctx, v: View, lift: (i: number) => number, coats: Kits["crowd"], house = 0): void {
   drawCasing(ctx, v);
-  drawCrowd(ctx, v, lift, house);
+  drawCrowd(ctx, v, lift, coats, house);
   drawIce(ctx, v);
   drawBoards(ctx, v);
 }

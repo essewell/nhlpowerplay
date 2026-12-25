@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { parseScenario } from "@powerplay/engine/schema.ts";
 import { toScenarioView } from "../view.ts";
-import { contrast, mix } from "./colour.ts";
+import { contrast, mix, rgb } from "./colour.ts";
 import { kitsFor, PLAIN, type Dressing } from "./kits.ts";
 
 const DIR = new URL("../../../../data-pipeline/data/export/scenarios/", import.meta.url);
@@ -26,6 +26,17 @@ test("every power play in the game has both teams dressed, one in colour and one
     assert.ok(contrast(home.pants, home.helmet === home.pants ? road.helmet : road.base) >= 3, `${g.id}: pants`);
     for (const c of [k.you, k.kill]) assert.ok(contrast(c.number, c.base) >= 4.5, `${g.id}: number ${c.number} on ${c.base}`);
   }
+});
+
+test("the crowd leans to the home team, whoever you coach, with a few from out of town", () => {
+  const near = (a: readonly number[], hex: string): boolean => Math.hypot(...rgb(hex).map((v, i) => v - (a[i] ?? 0))) < 90;
+  for (const g of [game("PHI", "PIT", 2011), game("PIT", "PHI", 2011, "pk")]) {
+    const { crowd } = kitsFor(g), home = crowd.filter((c) => near(c, "#F74902")).length;
+    assert.ok(home >= 3 && home <= crowd.length / 2, `${home} of ${crowd.length} in orange`);
+  }
+  assert.deepEqual(kitsFor(game("PHI", "PIT", 2011)).crowd, kitsFor(game("PIT", "PHI", 2011, "pk")).crowd);
+  assert.notDeepEqual(kitsFor(game("PHI", "PIT", 2011)).crowd, kitsFor(game("PHI", "PIT", 2011, "pk")).crowd);
+  for (const g of games) for (const c of kitsFor(g).crowd) assert.ok(c.every((v) => v >= 0 && v <= 255), g.id);
 });
 
 test("a team wears what it wore that season, from the first game of it", () => {
