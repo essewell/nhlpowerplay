@@ -9,7 +9,7 @@
  * Burnt orange is one step darker than listed (#CF4520) so a white number on it can be read.
  * Special and alternate sweaters are left out, so a one-off worn in a given game will not show.
  */
-import { contrast, mix } from "./colour.ts";
+import { contrast, mix, rgb } from "./colour.ts";
 import { PAINT } from "./paint.ts";
 
 export interface Coat {
@@ -18,7 +18,8 @@ export interface Coat {
   mark: string;
   number: string;
 }
-export interface Kits { you: Coat; kill: Coat }
+/** `crowd`: the coats in the stands, one per seat in turn, as r, g, b. */
+export interface Kits { you: Coat; kill: Coat; crowd: readonly (readonly [number, number, number])[] }
 
 const C = {
   white: PAINT.board, black: "#26272D", charcoal: "#5A5F66", steel: "#4A555E", silver: "#A2AAAD",
@@ -74,10 +75,18 @@ const readableOn = (paper: string, inks: readonly string[]): string => inks.find
 /** How far the shaded side of a sweater goes toward ink. */
 const SHADE = 0.32;
 
+/** ASSUMPTION: tune by eye. How far a team's colour in the stands goes toward ink, so the crowd never out-shouts the ice. */
+const FADE = { HOME: 0.08, ROAD: 0.2 } as const;
+/** Half the house in the home sweater, one in ten in its trim, one in ten from out of town, the rest in whatever they own. O(1). */
+function crowdOf(home: Coat, road: Coat): Kits["crowd"] {
+  const fan = mix(home.base, PAINT.ink, FADE.HOME), late = mix(home.base, PAINT.ink, FADE.HOME + SHADE);
+  return [fan, PAINT.board, late, PAINT.steelDeep, fan, mix(home.trim, PAINT.ink, FADE.HOME), PAINT.boardShade, fan, late, mix(road.mark, PAINT.ink, FADE.ROAD)].map(rgb);
+}
 /** The set with no team on it: an empty table, or a team this file does not know. */
 export const PLAIN: Kits = {
   you: { base: PAINT.you, deep: PAINT.youDeep, trim: PAINT.youTrim, pants: PAINT.ink, helmet: PAINT.youTrim, sock: PAINT.you, sockStripe: PAINT.youTrim, mark: PAINT.you, number: PAINT.ink },
   kill: { base: PAINT.kill, deep: PAINT.killDeep, trim: PAINT.killTrim, pants: PAINT.killDeep, helmet: PAINT.killTrim, sock: PAINT.kill, sockStripe: PAINT.killTrim, mark: PAINT.kill, number: PAINT.board },
+  crowd: [PAINT.kill, "#2442A8", PAINT.board, "#6080CE", PAINT.line, "#1C348A", "#A0B2D6"].map(rgb),
 };
 
 /** O(eras), at most 3. Null for a team or a season the wardrobe has no sweater for. */
@@ -103,5 +112,6 @@ export function kitsFor(game: Dressing | null): Kits {
   if (game?.season === undefined || game.home === undefined) return PLAIN;
   const you = coatOf(game.teams.pp, game.season, game.home === "pp");
   const kill = coatOf(game.teams.pk, game.season, game.home === "pk");
-  return you === null || kill === null ? PLAIN : { you, kill };
+  if (you === null || kill === null) return PLAIN;
+  return { you, kill, crowd: game.home === "pp" ? crowdOf(you, kill) : crowdOf(kill, you) };
 }
