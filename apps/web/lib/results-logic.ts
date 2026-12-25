@@ -6,7 +6,7 @@
 import { OZ_SPOTS, type SpotName } from "@powerplay/engine/constants.ts";
 import { dist, zoneFor, type Vec2 } from "@powerplay/engine/likelihood.ts";
 import type { Result } from "@powerplay/engine/result.ts";
-import type { Call, Clock, EndDetail, EndReason, RunEvent } from "@powerplay/engine/sim-types.ts";
+import type { Call, Clock, EndDetail, EndReason, RunEvent, Step, Then } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, GradeReport, GradeWord, Mode, RunSnapshot, ScenarioView } from "./contracts.ts";
 import { ordinal, t } from "./copy.ts";
 import { formatMmSs, periodWords, secondsLeft } from "./home-logic.ts";
@@ -215,6 +215,23 @@ const place = (spot: SpotName): string => t(`place.${spot}`);
 const nearestSpot = (p: Vec2): SpotName =>
   (Object.keys(OZ_SPOTS) as SpotName[]).reduce((a, b) => (dist(OZ_SPOTS[b], p) < dist(OZ_SPOTS[a], p) ? b : a));
 
+/** One step of a drawn play, as it reads in the middle of a sentence: "Point to the slot, then a pass to Kucherov". O(spots). */
+function stepWords({ lines, then }: Step, ctx: CallContext): string {
+  const lead = lines[0], end = lead?.path[lead.path.length - 1], name = lead === undefined ? null : lastNameOf(ctx, lead.id);
+  const act = (a: Then): string => {
+    const to = a.type === "shoot" ? null : lastNameOf(ctx, a.to);
+    return to === null ? t("call.then.shoot") : t(a.type === "pass" ? "call.then.pass" : "call.then.oneTimer", { name: to });
+  };
+  if (end === undefined || name === null) return then === undefined ? t("pause.tab.skate") : act(then);
+  const where = place(nearestSpot({ x: end[0], y: end[1] }));
+  if (then?.type === "give_and_go") {
+    const to = lastNameOf(ctx, then.to);
+    if (to !== null) return t("call.giveAndGo", { name, to, place: where });
+  }
+  const move = t("call.move", { name, place: where }), all = lines.length > 1 ? t("call.move.more", { move, n: lines.length - 1 }) : move;
+  return then === undefined ? all : t("call.move.then", { move: all, then: act(then) });
+}
+
 /** A call the way you would say it on the bench: "Pass to Hedman", "Slap shot, high glove". O(1). */
 export function callWords(call: Call, ctx: CallContext): string {
   switch (call.type) {
@@ -226,18 +243,8 @@ export function callWords(call: Call, ctx: CallContext): string {
     case "skate":
       return t("call.skate", { place: place(call.to) });
     case "move": {
-      const lead = call.lines[0], end = lead?.path[lead.path.length - 1];
-      const name = lead === undefined ? null : lastNameOf(ctx, lead.id);
-      const move = end === undefined || name === null ? t("pause.tab.skate") : t("call.move", { name, place: place(nearestSpot({ x: end[0], y: end[1] })) });
-      const { then } = call;
-      if (then?.type === "give_and_go") {
-        const to = lastNameOf(ctx, then.to);
-        if (name !== null && to !== null && end !== undefined) return t("call.giveAndGo", { name, to, place: place(nearestSpot({ x: end[0], y: end[1] })) });
-      }
-      const all = call.lines.length > 1 ? t("call.move.more", { move, n: call.lines.length - 1 }) : move;
-      if (then === undefined) return all;
-      const to = then.type === "shoot" ? null : lastNameOf(ctx, then.to);
-      return t("call.move.then", { move: all, then: to === null ? t("call.then.shoot") : t(then.type === "pass" ? "call.then.pass" : "call.then.oneTimer", { name: to }) });
+      const words = [call, ...(call.more ?? [])].map((s) => stepWords(s, ctx)).reduce((move, then) => t("call.move.then", { move, then }));
+      return words.charAt(0).toUpperCase() + words.slice(1);
     }
     case "shoot":
       return t("call.shoot", { shot: t(`call.shot.${call.option}`), target: t(`call.target.${zoneFor(call.corner, ctx.goalie)}`) });

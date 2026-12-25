@@ -24,8 +24,8 @@ export interface PlayerHooks {
 
 /** Feel. Tuned by eye. */
 const FEEL = {
-  MAX_DPR: 2, MAX_STEP_MS: 50, SHOT_SLOW: 0.62, SHOT_SLOW_MS: 260, REPLAY_RATE: 0.34, REPLAY_TAIL_MS: 260,
-  SHAKE_PX: 9, SHAKE_MS: 420, IDLE_LEAN: 0.012, DRIBBLE_FT: 1.1, DRIBBLE_HZ: 1.5, REDUCED_HOLD_MS: 650, FAR_CUE_MS: 400,
+  MAX_DPR: 2, MAX_STEP_MS: 50, SHOT_SLOW: 0.62, SHOT_SLOW_MS: 260, REPLAY_RATE: 0.4, REPLAY_TAIL_MS: 260,
+  SHAKE_PX: 9, SHAKE_MS: 420, IDLE_LEAN: 0.012, DRIBBLE_FT: 1.1, DRIBBLE_HZ: 1.5, DRIBBLE_MS: 160, REDUCED_HOLD_MS: 650, LESSON_MS: 1900, FAR_CUE_MS: 400,
 } as const;
 
 interface Run { tl: Timeline; t: number; cue: number; cam: number; told: boolean; replaying: boolean; done: () => void }
@@ -45,8 +45,14 @@ export class StagePlayer {
   private clock = 0;
   private scene: Scene | null = null;
   private carrierId: number | null = null;
+  /** Whose hands the puck was last at rest in, and since when. */
+  private dribbler: number | null = null;
+  private restAt = 0;
   /** The play being drawn over the pause on screen. */
   private drawn: DrawnPlay | null = null;
+  /** Showing how it is done: out of this man, to there. */
+  private lesson: { from: { x: number; y: number }; to: { x: number; y: number } } | null = null;
+  private lessonAt = 0;
   private station: Station = { at: "bench" };
   private from: { cam: Camera; aim: number } | null = null;
   /** Where the last shot is lined up from. */
@@ -97,13 +103,17 @@ export class StagePlayer {
 
   /** Hold a picture. The camera glides there, or cuts when ms is 0 or motion is reduced. */
   hold(scene: Scene, station: Station, carrierId: number | null, ms = 0): void {
+    if (this.scene === null || this.run !== null || carrierId !== this.carrierId) this.restAt = this.clock;
     this.scene = scene;
-    this.carrierId = carrierId;
+    this.carrierId = this.dribbler = carrierId;
     this.go(station, ms);
   }
 
   /** Show a play being drawn, or take it off the ice. */
   draw(play: DrawnPlay | null): void { this.drawn = play; }
+
+  /** Show how a line is drawn, over the pause, until it is told to stop. */
+  coach(lesson: { from: { x: number; y: number }; to: { x: number; y: number } } | null): void { this.lesson = lesson; this.lessonAt = this.clock; }
 
   go(station: Station, ms: number): void {
     this.from = ms <= 1 || this.reduced ? null : { cam: this.camera(), aim: this.aim() };
@@ -134,6 +144,7 @@ export class StagePlayer {
   private finish(r: Run): void {
     if (r.replaying) this.hooks.replay?.(false);
     this.scene = r.tl.sample(r.tl.duration);
+    this.dribbler = null;
     this.run = null;
     r.done();
   }
@@ -205,16 +216,26 @@ export class StagePlayer {
 
   private now(): Scene | null {
     const r = this.run;
-    if (r !== null) return this.reduced && !r.replaying ? r.tl.sample(r.tl.result + 80) : r.tl.sample(r.t);
-    const s = this.scene === null || this.drawn === null ? this.scene : { ...this.scene, play: this.drawn };
+    if (r !== null) {
+      if (this.reduced) return r.replaying ? r.tl.sample(r.t) : r.tl.sample(r.tl.result + 80);
+      return this.alive(r.tl.sample(r.t), r.replaying ? 0 : 1 - r.t / FEEL.DRIBBLE_MS);
+    }
+    const l = this.lesson, k = this.reduced ? 1 : ((this.clock - this.lessonAt) % FEEL.LESSON_MS) / FEEL.LESSON_MS;
+    const s = this.scene === null ? null : { ...this.scene, ...(this.drawn === null ? {} : { play: this.drawn }), ...(l === null ? {} : { coach: { ...l, k } }) };
     if (s === null || this.reduced) return s;
-    // Waiting: the man with the puck stickhandles, everyone shifts their weight.
-    const w = this.clock / 1000;
-    const beat = Math.sin(w * Math.PI * 2 * FEEL.DRIBBLE_HZ);
+    return { ...this.alive(s, (this.clock - this.restAt) / FEEL.DRIBBLE_MS), ring: this.carrierId !== null };
+  }
+
+  /**
+   * Everyone shifts his weight, always, and the man with the puck stickhandles while he waits: `dribble` (cut to 0..1)
+   * lets that start and stop without a jump of the puck. O(men).
+   */
+  private alive(s: Scene, dribble: number): Scene {
+    const w = this.clock / 1000, k = Math.min(1, Math.max(0, dribble)), beat = Math.sin(w * Math.PI * 2 * FEEL.DRIBBLE_HZ) * k;
     return {
-      ...s, ring: this.carrierId !== null,
-      men: s.men.map((m, i) => ({ ...m, lean: (m.lean ?? 0) + Math.sin(w * 1.7 + i * 2.1) * FEEL.IDLE_LEAN, swing: m.id === this.carrierId ? beat * 0.16 : (m.swing ?? 0) })),
-      puck: s.puck === null || this.carrierId === null ? s.puck : { ...s.puck, y: s.puck.y + beat * FEEL.DRIBBLE_FT },
+      ...s,
+      men: s.men.map((m, i) => ({ ...m, lean: (m.lean ?? 0) + Math.sin(w * 1.7 + i * 2.1) * FEEL.IDLE_LEAN, swing: (m.swing ?? 0) + (m.id === this.dribbler ? beat * 0.16 : 0) })),
+      puck: s.puck === null || this.dribbler === null ? s.puck : { ...s.puck, y: s.puck.y + beat * FEEL.DRIBBLE_FT },
     };
   }
 

@@ -122,12 +122,15 @@ export type Then =
   | { type: "give_and_go"; to: number; corner: Corner }
   | { type: "shoot"; option: ShotOption; corner: Corner };
 
+/** One step of a drawn play: every line is skated at the same time, then `then`. No lines: he does it from where he stands. */
+export interface Step { lines: readonly MoveLine[]; then?: Then }
+
 export type Call =
   /** `rim`: round the boards behind the net instead of straight at him. */
   | { type: "pass"; to: number; rim?: true }
   | { type: "skate"; to: SpotName }
-  /** Drawn play: every line is skated at the same time, then `then`. */
-  | { type: "move"; lines: readonly MoveLine[]; then?: Then }
+  /** Drawn play. `more`: the steps after a pass at the end of the first one, each run only if the pass before it gets there. */
+  | ({ type: "move"; more?: readonly Step[] } & Step)
   | { type: "shoot"; option: ShotOption; corner: Corner }
   | { type: "set_play"; id: SetPlayId }
   /** `formation` applies if the PP wins an offensive-zone draw; omitted = keep the current one. */
@@ -152,6 +155,7 @@ export type Call =
  *   give     on draw:pass: the first half of a give-and-go; everybody skates his line while it travels
  *   back     on draw:pass: the second half
  *   door     on draw:pass: to a man at the back door
+ *   (kind "next": the next step of a drawn play starts; its detail is that step, as on "call")
  *   rim      on draw:pass: it goes round the boards (x, y: where it is loose when he does not get it)
  */
 export interface RunEvent {
@@ -229,5 +233,5 @@ export interface CallOption {
  *   applyCall(state, input, call, callIndex): Result<RunState>   resolves the call, then auto-plays to the next pause
  *   autoPlay(state, input, policy, maxCalls): Result<RunState>   policy: (options, state) => Call
  *   replay(input, calls): Result<RunState>
- *   drawnOptions(state, input, lines): Result<{ play, give, keep, then }>   a drawn play and what he can do at the end of it
+ *   drawnOptions(state, input, lines, before): Result<{ play, give, keep, then, state }>   a drawn play (after the steps before it) and what he can do at the end of it
  */

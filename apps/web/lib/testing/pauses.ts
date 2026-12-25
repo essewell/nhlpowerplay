@@ -37,8 +37,8 @@ export function snapshotOf(input: RunInput, state: RunState, options: CallOption
   };
 }
 
-/** A play somebody might draw at this pause: one to all of the men, bent lines, half the time with something to do at the end. null outside the zone. */
-export function drawnPlay(state: RunState, input: RunInput, rng: () => number): Call | null {
+/** A play somebody might draw at this pause: one to all of the men, bent lines, half the time with something to do at the end. `long`: half of those that end in a pass go on. null outside the zone. */
+export function drawnPlay(state: RunState, input: RunInput, rng: () => number, long = false): Call | null {
   const c = state.carrier;
   if (state.phase.kind !== "decision" || c.kind !== "pp") return null;
   const lines: MoveLine[] = [];
@@ -50,9 +50,16 @@ export function drawnPlay(state: RunState, input: RunInput, rng: () => number): 
   }
   if (lines.length === 0) return null;
   const d = drawnOptions(state, input, lines);
-  assert.ok(d.ok, d.ok ? "" : d.error);
-  const all = [d.value.keep, ...d.value.then];
-  return (rng() < 0.5 ? d.value.keep : all[Math.floor(rng() * all.length)] ?? d.value.keep).call;
+  assert.ok(d.ok && d.value.keep !== null, d.ok ? "" : d.error);
+  const { keep, then } = d.value, all = [keep, ...then];
+  let call = (rng() < 0.5 ? keep : all[Math.floor(rng() * all.length)] ?? keep).call;
+  while (long && call.type === "move" && rng() < 0.5) {
+    const more = drawnOptions(state, input, [], [{ lines: call.lines, ...(call.then === undefined ? {} : { then: call.then }) }, ...(call.more ?? [])]);
+    const next = more.ok ? more.value.then[Math.floor(rng() * more.value.then.length)] : undefined;
+    if (next === undefined) break;
+    call = next.call;
+  }
+  return call;
 }
 
 const RUNS_PER_FIXTURE = 4;

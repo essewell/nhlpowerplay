@@ -141,3 +141,33 @@ test("the table is drawn at the screen's pixel density from the first frame on, 
   assert.ok(set.length > 1 && set.flat().every(Number.isFinite), "every transform is one the canvas accepts");
   assert.ok(set.some((m) => m[4] !== 0), "and the goal still shakes the table");
 });
+
+/** Where every puck is drawn, frame by frame: it is the only thing painted in this black. */
+const PUCK_BLACK = "#05070F";
+test("the puck is painted in every frame of a shot, from his own blade to the end of the replay", () => {
+  const { tl, prev } = timeline(true);
+  let fill = "", shift = { x: 0, y: 0 }, at: { x: number; y: number } | null = null, drawn: { x: number; y: number }[] = [];
+  const pen = new Proxy(() => brush, {
+    get: (_t, k) => {
+      if (k === "translate") return (x: number, y: number) => { shift = { x, y }; };
+      if (k === "save" || k === "restore") return () => { shift = { x: 0, y: 0 }; };
+      if (k === "ellipse") return (x: number, y: number) => { at = { x: x + shift.x, y: y + shift.y }; };
+      if (k === "fill") return () => { if (fill === PUCK_BLACK && at !== null) drawn.push(at); };
+      return Reflect.get(brush as object, k);
+    },
+    set: (_t, k, v) => { if (k === "fillStyle") fill = String(v); return true; },
+  });
+  const p = new StagePlayer(canvas(pen), {}), on = prev.puck;
+  p.hold(stillScene(prev, OPTS, 1), { at: "shooter", on }, prev.carrier.kind === "pp" ? prev.carrier.id : null);
+  void p.play(tl);
+  let last: { x: number; y: number } | undefined;
+  for (let t = 0; t < tl.result + 600; t += FRAME_MS) {
+    drawn = [];
+    frames(FRAME_MS);
+    const puck = drawn[0];
+    assert.ok(puck !== undefined, `no puck at ${t} ms`);
+    assert.ok(puck.x > 0 && puck.x < 366 && puck.y > 0 && puck.y < 385, `out of the frame at ${t} ms: ${puck.x.toFixed(0)}, ${puck.y.toFixed(0)}`);
+    if (last !== undefined) assert.ok(Math.hypot(puck.x - last.x, puck.y - last.y) < 60, `it jumps at ${t} ms`);
+    last = puck;
+  }
+});

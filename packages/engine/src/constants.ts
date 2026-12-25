@@ -95,6 +95,7 @@ export const MOVE = {
   TRAIL_FT: 10,           // the box and the goalie are this far of skating behind him when he arrives
   SNAP_FT: 2.5,           // a line ending this close to a named spot ends on it
   SWITCH_FT: 8,           // skate into a teammate who has no line of his own and he takes the ice you left
+  STEPS_MAX: 4,           // steps in one drawn play: each but the last ends in a pass
   HOLD_B0: 3.2,           // logit of keeping it while standing still and the others move
 } as const;
 

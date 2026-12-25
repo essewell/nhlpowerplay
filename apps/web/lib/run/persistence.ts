@@ -4,6 +4,7 @@
  *   powerplay.v1.run.endless  StoredRun   latest Endless run
  *   powerplay.v1.formation.<mode>  PpFormationName  last starting formation the player picked in that mode
  *   powerplay.v1.endless.queue  QueueState  seed + how many scenarios were served (rebuilds EndlessQueue)
+ *   powerplay.v1.drawn  "yes"  once he has drawn a play: the lesson on the ice is over
  *   powerplay.v1.daily.history  string[]    dates (YYYY-MM-DD, America/Vancouver) of finished Dailies, for the streak
  * A StoredRun is the replay key: (scenarioId, seed, formation, calls) -> sim.replay gives the exact state.
  * `formation` is the STARTING formation (RunInput.settings.formation).
@@ -26,6 +27,7 @@ export const STORAGE_KEYS = {
   formation: (mode: Mode): string => `powerplay.v1.formation.${mode}`,
   queue: "powerplay.v1.endless.queue",
   history: "powerplay.v1.daily.history",
+  drawn: "powerplay.v1.drawn",
 } as const;
 
 export const RUN_VERSION = 5;
@@ -99,6 +101,10 @@ export function readFormationPref(store: KeyValueStore, mode: Mode): PpFormation
   const raw = store.get(STORAGE_KEYS.formation(mode));
   return isFormationName(raw) ? raw : DEFAULT_FORMATION;
 }
+
+/** Has he ever drawn a play here? O(1). */
+export const hasDrawn = (store: KeyValueStore): boolean => store.get(STORAGE_KEYS.drawn) !== null;
+export const rememberDrawn = (store: KeyValueStore): boolean => store.set(STORAGE_KEYS.drawn, "yes");
 
 /** false when the browser refused the write. */
 export function writeFormationPref(store: KeyValueStore, mode: Mode, formation: PpFormationName): boolean {

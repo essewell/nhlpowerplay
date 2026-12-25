@@ -9,7 +9,7 @@ import { fnv1a, mulberry32 } from "./modes.ts";
 import { lineProblem, onIce, pathLength, pointAlong, rimPath, rimRoute, throughNet, tidyLine, toIce } from "./path.ts";
 import type { Result } from "./result.ts";
 import { ALL_FIXTURES, fiveOnFour, synthRates } from "./sim-fixtures.ts";
-import type { Arrival, Call, Pt, RunInput, RunState } from "./sim-types.ts";
+import type { Arrival, Call, Pt, RunInput, RunState, Step } from "./sim-types.ts";
 import { applyCall, drawnOptions, initRun, legalCalls, priceCalls, readLines, replay } from "./sim.ts";
 import { backDoor, boxLag, followed, goalieFor, pkShape, setPlayTarget } from "./tempo.ts";
 
@@ -225,8 +225,10 @@ test("drawn play: the log remembers the lines, a run with them replays to the sa
       if (s.phase.kind === "decision") {
         const lines = s.ppSpots.filter(() => rand() < 0.6).map((x) => ({ id: x.id, path: tidyLine(posOf(x), [{ x: 30 + rand() * 67, y: -38 + rand() * 76 }], x.id === me(s) ? MOVE.CARRY_MAX_FT : MOVE.FREE_MAX_FT) })).filter((l) => l.path.length > 0);
         const to = s.ppSpots.find((x) => x.id !== me(s))?.id ?? 0;
-        const drawn: Call = rand() < 0.4 ? { type: "move", lines, then: { type: "pass", to } } : { type: "move", lines };
-        if (lines.length > 0) call = drawn;
+        const roll = rand(), step: Step = roll < 0.6 ? { lines, then: { type: "pass", to } } : { lines };
+        // Now and then there is more to it: the next man gives it straight back.
+        const drawn: Call = { type: "move", ...step, ...(roll < 0.25 ? { more: [{ lines: [], then: { type: "pass", to: me(s) } }] } : {}) };
+        if (lines.length > 0 && priceCalls(s, input, [drawn]).ok) call = drawn;
       }
       const all = val(legalCalls(s, input));
       call ??= all[Math.floor(rand() * all.length)]?.call ?? assert.fail("no call");
@@ -337,6 +339,83 @@ test("the rink: corners are round, the net is solid", () => {
   for (const p of [{ x: 500, y: 500 }, { x: -9, y: -99 }, { x: 90, y: 1 }]) assert.ok(onIce(toIce(p)) || toIce(p).x === RINK.NET_X0, JSON.stringify(toIce(p)));
 });
 
+// ---------------------------------------------------------------- several steps
+/** In from the wall and over to the cutter, he carries it across and gives it back, and the first man shoots. */
+function threeSteps(s: RunState): { call: Extract<Call, { type: "move" }>; steps: [Step, Step, Step] } {
+  const { cutter, lines } = LINES(s), id = me(s);
+  const at = lines.find((l) => l.id === cutter)?.path.at(-1) ?? assert.fail("the cutter has no line");
+  const across = tidyLine({ x: at[0], y: at[1] }, [{ x: at[0] - 6, y: at[1] + 8 }], MOVE.CARRY_MAX_FT);
+  const steps: [Step, Step, Step] = [{ lines, then: { type: "pass", to: cutter } }, { lines: [{ id: cutter, path: across }], then: { type: "pass", to: id } },
+    { lines: [], then: { type: "shoot", option: "snap", corner: "five_hole" } }];
+  return { call: { type: "move", ...steps[0], more: [steps[1], steps[2]] }, steps };
+}
+/** The state without what only counts calls. */
+const played = (s: RunState) => ({ ...s, callCount: 0, log: s.log.filter((e) => e.kind !== "call" && e.kind !== "next").map((e) => ({ ...e, i: 0, callIndex: null })) });
+
+test("several steps: exactly the same calls made one after the other, and it stops where a pass does not get there", () => {
+  const input = fiveOnFour({ kill: "box" }), s0 = holding(input, "half_wall_left"), { call, steps } = threeSteps(s0), ran = [0, 0, 0, 0];
+  for (let k = 0; k < 400; k++) {
+    const s = { ...s0, rng: fnv1a(`steps-${k}`) }, whole = val(applyCall(s, input, call, s.callCount));
+    let one = s, n = 0;
+    for (const step of steps) {
+      const before = one.log.length;
+      one = val(applyCall(one, input, { type: "move", ...step }, one.callCount));
+      n++;
+      const hit = one.log.slice(before).find((e) => e.kind === "draw:pass");
+      if (hit?.detail?.hit !== true) break;
+    }
+    ran[n] = (ran[n] ?? 0) + 1;
+    assert.deepEqual(played(whole), played(one));
+    assert.equal(whole.callCount, s.callCount + 1);
+    assert.equal(whole.log.filter((e) => e.kind === "next").length, n - 1);
+  }
+  assert.ok(ran.slice(1).every((x) => x > 5), `stopped after 1, 2 and 3 steps: ${ran.join(" ")}`);
+});
+test("several steps: priced as one chance times the next, sampled as priced, and the screen is told the same", () => {
+  const input = fiveOnFour({ kill: "diamond" }), s = holding(input, "half_wall_left"), { call, steps } = threeSteps(s), RUNS = 6000, o = price(s, input, call);
+  let goals = 0;
+  for (let k = 0; k < RUNS; k++) goals += val(applyCall({ ...s, rng: fnv1a(`chain-${k}`) }, input, call, s.callCount)).score.pp - s.score.pp;
+  assert.ok(Math.abs(goals / RUNS - o.p) < 4 * Math.sqrt((o.p * (1 - o.p)) / RUNS), `${goals / RUNS} vs ${o.p}`);
+  const last = val(drawnOptions(s, input, [], steps.slice(0, 2)));
+  assert.equal(last.keep, null, "nothing drawn, nothing to keep");
+  assert.ok(last.state.carrier.kind === "pp" && last.state.carrier.id === me(s), "the puck is back with him");
+  for (const x of last.then) assert.deepEqual({ ...price(s, input, x.call), breakdown: {} }, { ...x, breakdown: {} });
+  const mid = val(drawnOptions(s, input, steps[1].lines, steps.slice(0, 1))), lead = price(s, input, { type: "move", ...steps[0] });
+  assert.ok(mid.keep !== null && mid.keep.p < lead.p && mid.then.every((x) => x.p <= (mid.keep?.p ?? 0) + 1e-12));
+  assert.ok(mid.then.some((x) => x.call.type === "move" && x.call.more?.length === 1));
+});
+test("several steps: a step without lines is the plain pass or shot", () => {
+  const input = fiveOnFour({ kill: "press" }), s = holding(input, "half_wall_left"), to = LINES(s).cutter;
+  assert.equal(price(s, input, { type: "move", lines: [], then: { type: "pass", to } }).p, price(s, input, { type: "pass", to }).p);
+  const shot = { type: "shoot", option: "wrist", corner: "top_left" } as const;
+  assert.equal(price(s, input, { type: "move", lines: [], then: shot }).p, price(s, input, shot).p);
+  const a = val(applyCall(s, input, { type: "move", lines: [], then: { type: "pass", to } }, s.callCount)), b = val(applyCall(s, input, { type: "pass", to }, s.callCount));
+  assert.deepEqual(played(a), played(b));
+});
+test("several steps: never worth more than choosing again at every touch, and graded like any call", () => {
+  const input = fiveOnFour({ kill: "box" }), s = holding(input, "half_wall_left"), { call, steps } = threeSteps(s);
+  const value = (c: Call): number => { const ev = val(evaluatePause(s, input, c)); return ev.options.at(-1)?.value ?? NaN; };
+  const whole = value(call), first = value({ type: "move", ...steps[0] });
+  assert.ok(whole <= first + 1e-9, `${whole} against ${first} with the choice left open`);
+  assert.ok(Number.isFinite(val(gradeCall(val(evaluatePause(s, input, call)), call)).lossPts));
+});
+test("several steps edge: what is refused", () => {
+  const input = fiveOnFour(), s = holding(input, "half_wall_left"), { cutter, lines } = LINES(s), pass1 = { type: "pass", to: cutter } as const, back = { lines: [], then: { type: "pass", to: me(s) } } as const;
+  const ends = { lines: [], then: { type: "shoot", option: "snap", corner: "five_hole" } } as const;
+  const bad: [unknown, RegExp][] = [
+    [{ type: "move", lines, then: pass1, more: [] }, /at most/], [{ type: "move", lines, then: pass1, more: "x" }, /at most/],
+    [{ type: "move", lines, then: pass1, more: Array(MOVE.STEPS_MAX).fill(back) }, /at most/], [{ type: "move", lines, then: pass1, more: [null] }, /object/],
+    [{ type: "move", lines, more: [ends] }, /only a pass/], [{ type: "move", lines, then: { type: "one_timer", to: cutter, corner: "top_left" }, more: [ends] }, /only a pass/],
+    [{ type: "move", lines, then: pass1, more: [{ lines: [] }] }, /needs a line/], [{ type: "move", lines, then: pass1, more: [{ lines: [], then: pass1 }] }, /target/],
+    [{ type: "move", lines, then: pass1, more: [{ lines: [{ id: 9999, path: [[60, 0]] }], then: back.then }] }, /no skater/],
+  ];
+  for (const [call, why] of bad) refused(s, input, call, why);
+  // Two seconds left on the power play: the pass gets there and the horn goes.
+  const late = { ...s, penalties: s.penalties.map((p) => ({ ...p, expiresAtS: s.clock.elapsedS + (s.clock.period - 1) * 1200 + 2 })) };
+  refused(late, input, { type: "move", lines, then: pass1, more: [ends] }, /play stops/);
+  assert.equal(drawnOptions(late, input, [], [{ lines, then: pass1 }]).ok, false);
+});
+
 // ------------------------------------------------------------------------------------ what the screen is told
 
 test("nextShot is the best shot of the pause a pass leads to; drawnOptions prices what applyCall samples", () => {
@@ -370,10 +449,12 @@ test("nextShot is the best shot of the pause a pass leads to; drawnOptions price
         if (path.length > 0) {
           const d = drawnOptions(s, input, [{ id, path }]);
           assert.ok(d.ok, d.ok ? "" : d.error);
-          for (const x of [d.value.keep, ...d.value.then]) {
+          const { keep } = d.value;
+          assert.ok(keep !== null);
+          for (const x of [keep, ...d.value.then]) {
             const priced = priceCalls(s, input, [x.call]);
             assert.ok(priced.ok && priced.value.priced[0]?.option.p === x.p);
-            assert.ok(x.p <= d.value.keep.p + 1e-12, "what comes after can only lose chance");
+            assert.ok(x.p <= keep.p + 1e-12, "what comes after can only lose chance");
           }
           plays++;
         }

@@ -442,7 +442,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | Key | Copy |
 | --- | --- |
 | pause.tab.pass | Pass |
-| pause.tab.skate | Skate |
+| pause.tab.skate | Draw |
 | pause.tab.shoot | Shoot |
 | pause.tab.setplay | Set play |
 | pause.loading.scenario | Setting the lines… |

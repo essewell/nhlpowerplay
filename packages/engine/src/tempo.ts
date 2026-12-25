@@ -254,7 +254,7 @@ export interface Played {
   pathThreat: number;
   /** Everybody's place afterwards. */
   spots: PpSpot[];
-  arrival: NonNullable<Arrival>;
+  arrival: Arrival;
   /** Where he loses it when he does: beside the defender who got closest. */
   lost: Vec2;
 }

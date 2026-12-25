@@ -41,6 +41,10 @@ import { Stage, type Pen } from "./Stage.tsx";
 import type { MoveLine } from "@powerplay/engine/sim-types.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
 import { killStyleOf } from "@powerplay/engine/tempo.ts";
+import { posOf } from "@powerplay/engine/formation.ts";
+import { hasDrawn, rememberDrawn } from "../../lib/run/persistence.ts";
+import { browserStore } from "../../lib/run/browser.ts";
+import { strokesThrough } from "../../lib/stage/strokes.ts";
 import { GOAL } from "../../lib/stage/net-art.ts";
 
 const GLIDE_MS = 380;
@@ -51,13 +55,14 @@ const MINOR_S = 120;
 const MADE_SHOWN = 6;
 
 const FRAME = "fixed inset-0 grid overflow-hidden bg-room grid-rows-[auto_minmax(0,1fr)_minmax(326px,43dvh)] side:grid-cols-[minmax(0,1fr)_min(380px,46vw)] side:grid-rows-[auto_minmax(0,1fr)]";
-const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room-lit px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
+const DOCK = "relative overflow-y-auto overscroll-contain border-t-2 border-ink bg-room px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 side:col-start-2 side:row-span-2 side:row-start-1 side:border-l-2 side:border-t-0 side:px-5 side:py-5";
 
 /** What just happened, while it plays and until the next call. */
 interface Outcome { call: string; review: CallReview | null; better: string | null; narration: Narration | null; shown: boolean }
 
 const numbersOf = (s: RunSnapshot): ChoreoOpts => ({
   numberOf: (id) => String(s.scenario.players[id]?.number ?? ""),
+  nameOf: (id) => playerLabel(s, id).lastName,
   gloveRight: s.input.pk.goalie.catchesLeft,
   kits: kitsFor(s.scenario),
   kill: killStyleOf(s.input),
@@ -136,6 +141,11 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const [setup, setSetup] = useState<Setup>(() => freshSetup(snapshot));
   const [hot, setHot] = useState<string | null>(null);
   const [gliding, setGliding] = useState(false);
+  /** The step just drawn is being walked through, on the way to the next one. */
+  const [walking, setWalking] = useState(false);
+  /** Has never drawn a play in this browser: shown how, also before he asks. */
+  const [novice, setNovice] = useState(false);
+  useEffect(() => { const id = window.setTimeout(() => setNovice(!hasDrawn(browserStore())), 0); return () => window.clearTimeout(id); }, []);
   const [replay, setReplay] = useState(false);
   const [vp, setVp] = useState<Viewport>({ w: 0, h: 0 });
   const player = useRef<StagePlayer | null>(null);
@@ -149,15 +159,17 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
 
   /** From the render that brings a new call, not from the effect that starts it: the old board must not take a tap. */
   const playing = animating || snapshot.calls.length > shown.calls.length;
-  const station = useMemo<Station>(() => {
-    const rest = restingStation(shown);
-    const l = layoutOf(shown.state);
-    const man = l.carrier === null ? undefined : l.men.get(l.carrier);
-    return setup.mode === "shoot" && shown.state.phase.kind === "decision" && man !== undefined ? { at: "shooter", on: man } : rest;
-  }, [shown, setup.mode]);
-  const view = useMemo(() => (vp.w === 0 ? null : makeView(cameraFor(station, vp), vp)), [station, vp]);
   const waiting = !playing && isWaiting(shown);
   const board = useMemo(() => (waiting ? boardFor(shown, setup) : null), [waiting, shown, setup]);
+  /** The pause on the table: the one play stopped at, or where the steps drawn so far lead. */
+  const table = board?.sketch?.at ?? shown;
+  const station = useMemo<Station>(() => {
+    const rest = restingStation(table);
+    const l = layoutOf(table.state);
+    const man = l.carrier === null ? undefined : l.men.get(l.carrier);
+    return setup.mode === "shoot" && table.state.phase.kind === "decision" && man !== undefined ? { at: "shooter", on: man } : rest;
+  }, [table, setup.mode]);
+  const view = useMemo(() => (vp.w === 0 ? null : makeView(cameraFor(station, vp), vp)), [station, vp]);
   const counts = useMemo(() => modeCounts(shown), [shown]);
 
   // ---- the table
@@ -270,32 +282,61 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     player.current?.hold(stillScene(s.state, numbersOf(s), 1, taker), restingStation(s), null, 1);
   }, [taker, playing]);
 
-  // ---- drawing a play: only on the skate board, with the table standing still
+  // ---- drawing a play: from any board but the shot's, which has its own camera, with the table standing still
 
-  const skating = waiting && !gliding && !snapshot.busy && setup.mode === "skate" && shown.state.phase.kind === "decision";
+  const still = waiting && !gliding && !walking && !snapshot.busy && shown.state.phase.kind === "decision";
+  const skating = setup.mode === "skate", canDraw = still && setup.mode !== "shoot";
   const stroke = useRef<{ grab: Grab; before: readonly MoveLine[]; points: Vec2[] } | null>(null);
-  const pen: Pen | null = !skating || view === null ? null : {
+  const pen: Pen | null = !canDraw || view === null ? null : {
     grab: (x, y) => {
-      const grab = grabAt(shown, setup.lines, view, x, y);
+      const grab = grabAt(table, setup.lines, view, x, y);
       stroke.current = grab === null ? null : { grab, before: setup.lines, points: [] };
       return grab !== null;
     },
     draw: (x, y) => {
       const s = stroke.current, p = unproject(view, x, y);
       if (s === null || p === null) return;
-      if (s.points.length === 0) sound().play("rodSlide");
+      if (s.points.length === 0) { sound().play("rodSlide"); setHot(null); }
       s.points.push(p);
-      const lines = withLine(shown, s.before, s.grab, s.points);
-      setSetup((was) => ({ ...was, lines }));
+      const lines = withLine(table, s.before, s.grab, s.points);
+      // Drawing on another board is asking for this one.
+      setSetup((was) => (was.mode === "skate" ? { ...was, lines } : { ...FRESH_SETUP, mode: "skate", lines }));
     },
     drop: (kept) => {
       const s = stroke.current;
       stroke.current = null;
       if (s !== null && !kept) setSetup((was) => ({ ...was, lines: s.before }));
+      if (kept && novice) { rememberDrawn(browserStore()); setNovice(false); }
     },
   };
-  const drawn = board?.drawn ?? null;
-  useEffect(() => { player.current?.draw(drawn); }, [drawn]);
+  /** Pointing at a spot in the dock shows the way there. */
+  const pointed = skating && board?.drawn === undefined ? board?.choices.find((c) => c.key === hot)?.at : undefined;
+  const drawn = useMemo(() => {
+    const at = pointed === undefined ? undefined : layoutOf(table.state).men.get(carrierOf(table)?.id ?? -1);
+    return board?.drawn ?? (at === undefined || pointed === undefined ? null : { puck: strokesThrough([at, pointed]), others: [], then: [] });
+  }, [board?.drawn, pointed, table]);
+  useEffect(() => { player.current?.draw(walking ? null : drawn); }, [drawn, walking]);
+
+  // Shown until something is on the ice: on this board every time, on the others until he has done it once.
+  const lesson = still && drawn === null && (skating || (novice && setup.mode === "pass")) ? lessonFor(table) : null;
+  const lessonKey = JSON.stringify(lesson);
+  useEffect(() => {
+    player.current?.coach(lesson);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lessonKey is `lesson` by value
+  }, [lessonKey]);
+
+  // Another step: the one just drawn is walked through, so the next is drawn from where it leaves everybody. One less: back there.
+  const steps = useRef({ n: 0, state: shown.state });
+  useLayoutEffect(() => {
+    const was = steps.current, n = setup.before.length, p = player.current;
+    steps.current = { n, state: table.state };
+    if (n === was.n || playing || p === null) return;
+    const rest = (): void => p.hold(stillScene(table.state, numbersOf(shown), 1), restingStation(table), table.state.carrier.kind === "pp" ? table.state.carrier.id : null, GLIDE_MS);
+    if (n < was.n) { rest(); return; }
+    onResult.current = () => undefined;
+    setWalking(true);
+    void p.play(choreograph(was.state, table.state, table.state.log, numbersOf(shown))).then(() => { if (steps.current.n === n) rest(); setWalking(false); });
+  }, [setup.before, table, shown, playing]);
 
   // ---- calling
 
@@ -303,24 +344,30 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     if (snapshot.busy || playing) return;
     sound().play("tap");
     setHot(c.key);
+    // A play of several steps is run from the top.
+    if (c.call.type === "move" && c.call.more !== undefined) player.current?.hold(stillScene(shown.state, numbersOf(shown), 1), restingStation(shown), carrierOf(shown)?.id ?? null, 1);
     controls.call(c.call satisfies Call);
-  }, [controls, playing, snapshot.busy]);
+  }, [controls, playing, snapshot.busy, shown]);
 
   const onTap = (x: number, y: number): void => {
-    if (playing) { player.current?.skip(); return; }
+    if (playing || walking) { player.current?.skip(); return; }
     if (board === null || view === null || gliding) return;
-    const c = choiceAt(board.choices, view, x, y);
-    if (board.drawn === undefined) { if (c !== null) pick(c); return; }
-    // With a play on the ice, a tap says what he does when he gets there: a teammate is a pass, the net is a shot.
-    const man = grabAt(shown, [], view, x, y), net = project(view, GOAL.x, 0, GOAL.h / 2);
+    if (!skating || board.kind !== "decision") { const c = choiceAt(board.choices, view, x, y); if (c !== null) pick(c); return; }
+    // While drawing, a tap says what he does at the end of his line: a teammate is a pass, the net is a shot. Open ice sends him there.
+    const me = carrierOf(table), man = grabAt(table, [], view, x, y), net = project(view, GOAL.x, 0, GOAL.h / 2), ice = unproject(view, x, y);
+    sound().play("tap");
     if (Math.hypot(net.x - x, net.y - y) < net.s * GOAL.halfW) setSetup((s) => ({ ...s, next: { act: "shoot", to: null } }));
-    else if (man !== null && man.id !== carrierOf(shown)?.id) setSetup((s) => ({ ...s, next: { act: s.next === null || s.next.act === "shoot" ? "pass" : s.next.act, to: man.id } }));
+    else if (man !== null && man.id !== me?.id) setSetup((s) => ({ ...s, next: { act: s.next === null || s.next.act === "shoot" ? "pass" : s.next.act, to: man.id } }));
+    else if (man === null && me !== null && ice !== null) {
+      const at = table.state.ppSpots.find((s) => s.id === me.id), line = setup.lines.find((l) => l.id === me.id);
+      if (at !== undefined) { const lines = withLine(table, setup.lines, { id: me.id, from: posOf(at), base: line?.path ?? [] }, [ice]); setSetup((s) => ({ ...s, lines })); }
+    }
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
-      if (playing) {
+      if (playing || walking) {
         if (e.key === " " || e.key === "Enter" || e.key === "Escape") { e.preventDefault(); player.current?.skip(); }
         return;
       }
@@ -335,7 +382,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [board, counts, pick, playing]);
+  }, [board, counts, pick, playing, walking]);
 
   // ---- the building
 
@@ -360,18 +407,20 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   const resumed = outcome === null && !intro && !ended && shown.calls.length > 0;
   const goal = outcome?.shown === true && outcome.narration?.tone === "goal" && !replay && (playing || ended);
   const scorer = goal ? lastScorer(snapshot) : null;
-  const carrier = carrierOf(shown);
+  const carrier = carrierOf(table);
   const title = board === null ? "" : board.kind === "faceoff" ? fillCopy("bench.draw") : board.kind === "zone_entry" ? fillCopy("bench.entry") : board.kind === "breakout" ? fillCopy("bench.breakout")
     : carrier === null ? "" : fillCopy("bench.has.spot", { name: playerLabel(shown, carrier.id).lastName, spot: spotName(carrier.spot).toLowerCase() });
-  const read = (board?.drawn === undefined ? null : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? drawRead(shown) : null)
-    ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
+  const titleNum = board?.kind === "decision" && carrier !== null ? String(playerLabel(shown, carrier.id).number ?? "") : undefined;
+  const read = (board?.sketch === undefined ? null : setup.before.length > 0 && setup.lines.length === 0 && carrier !== null ? fillCopy("bench.step.read", { name: playerLabel(shown, carrier.id).lastName }) : fillCopy("bench.drawn.read")) ?? (setup.mode === "skate" && board?.kind === "decision" ? drawRead(shown) : null)
+    ?? (lesson !== null ? fillCopy("bench.coach") : null) ?? (setup.mode === "shoot" && board?.kind === "decision" ? shotRead(shown, setup.shot) : null) ?? benchRead(shown);
 
   return (
     <main className={FRAME} onPointerDown={() => sound().unlock()}>
       <h1 className="sr-only">{situationHeadline(shown.scenario)}</h1>
       <Scoreboard at={boardAt} pp={ppAt} ppRef={ppClock} periodRef={periodClock} />
-      <Stage onReady={onReady} hooks={hooks} onTap={onTap} pen={pen} className={cx("min-h-0", playing && "cursor-pointer")}>
-        {board !== null && view !== null && !gliding && !snapshot.busy ? (
+      <Stage onReady={onReady} hooks={hooks} onTap={onTap} pen={pen} className={cx("min-h-0", (playing || walking) && "cursor-pointer")}>
+        {/* On the draw board the ice is for drawing: only the play's own chance stands on it. */}
+        {board !== null && view !== null && !gliding && !walking && !snapshot.busy && (!skating || board.kind !== "decision" || board.drawn !== undefined) ? (
           <IceTags choices={board.choices} view={view} hot={hot} disabled={false} onPick={pick} onHot={setHot} />
         ) : null}
         {playing && outcome !== null && !goal ? <Stamp outcome={outcome} /> : null}
@@ -388,7 +437,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
         {intro ? <Intro snapshot={shown} onStart={start} />
           : ended ? <Ending snapshot={shown} outcome={outcome} mode={mode} />
             : board !== null ? (
-              <Dock board={board} setup={setup} counts={counts} title={title} read={resumed && setup.mode === FRESH_SETUP.mode ? t("pause.resume.banner") : read} pressure={pressureOf(shown)} hot={hot} disabled={snapshot.busy}
+              <Dock board={board} setup={setup} counts={counts} title={title} titleNum={titleNum} coat={kitsFor(shown.scenario).you} read={resumed && setup.mode === FRESH_SETUP.mode ? t("pause.resume.banner") : read} pressure={pressureOf(shown)} hot={hot} disabled={snapshot.busy || walking}
                 onPick={pick} onHot={setHot} onSetup={(p) => { sound().play("rodSlide"); setHot(null); setSetup((s) => ({ ...s, ...p })); }}>
                 <Made calls={made} />
               </Dock>
@@ -397,6 +446,15 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
       <div className="sr-only" role="status" aria-live="polite">{spoken(outcome, board !== null ? `${title}. ${pressureOf(shown) === null ? "" : `${fillCopy(`bench.build.${pressureOf(shown) as 0 | 1 | 2 | 3}`)} `}${benchRead(shown)}` : "")}</div>
     </main>
   );
+}
+
+/** ft. The lesson's line: from the man with the puck halfway to the slot, or out of it when he is there already. */
+const LESSON = { SLOT_X: 68, CLOSE: 16, OUT_X: 48 } as const;
+function lessonFor(s: RunSnapshot): { from: Vec2; to: Vec2 } | null {
+  const l = layoutOf(s.state), from = l.carrier === null ? undefined : l.men.get(l.carrier);
+  if (from === undefined) return null;
+  const far = Math.hypot(LESSON.SLOT_X - from.x, from.y) > LESSON.CLOSE;
+  return { from: { x: from.x, y: from.y }, to: far ? { x: (from.x + LESSON.SLOT_X) / 2, y: from.y / 2 } : { x: LESSON.OUT_X, y: from.y >= 0 ? 20 : -20 } };
 }
 
 function lastScorer(s: RunSnapshot): string | null {

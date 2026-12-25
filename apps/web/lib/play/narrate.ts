@@ -8,7 +8,7 @@
  * Big-O: O(E) over the E events in the slice (each event is visited once, lookahead is O(1)); the 4-line cap
  * is applied by one O(L) pass over the L <= E lines.
  *
- * Event kinds handled (packages/engine/src/sim.ts): call, draw:{pass,skate,faceoff,faceoff_loss_clear,entry,
+ * Event kinds handled (packages/engine/src/sim.ts): call, next, draw:{pass,skate,faceoff,faceoff_loss_clear,entry,
  * breakout,intercept,loose,block,blocked_recover,shot,freeze,rebound,miss_recover,pk_possession,en_clear,
  * sh_goal,opening_faceoff}, faceoff_setup, setup, goal, save, miss, sh_chance, clear, cut_by_clock, period_end, end.
  * Entry and OZ-faceoff draws may carry detail `lane` ("left"|"middle"|"right"), `method` and `formation`; each one
@@ -145,6 +145,7 @@ export function narrate(log: readonly RunEvent[], fromIndex: number, ctx: Narrat
 
     switch (e.kind) {
       case "call":
+      case "next": // the next step of a drawn play: its own draws say how it goes
       case "faceoff_setup":
       case "draw:opening_faceoff":
       case "draw:faceoff_loss_clear": // its "clear" event (or the pk_possession draw) carries the wording

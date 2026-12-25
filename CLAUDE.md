@@ -1,7 +1,7 @@
 # PowerPlay — NHL power-play coaching game
 
 You coach a real NHL power play. Play pauses whenever the puck reaches one of your skaters;
-the player picks PASS / SKATE / SHOOT / SET PLAY, or draws lines for any of the men and runs them all at once.
+the player picks PASS / SKATE / SHOOT / SET PLAY, or draws lines for any of the men and runs them all at once, in up to four steps joined by passes.
 Every option shows its chance, and every call is graded. Modes: **Daily** (same scenario for everyone) and **Endless** (random real scenarios).
 
 Specs: `docs/DIRECTION.md` (the look, the rules of the table, the voice; it wins over the rest),

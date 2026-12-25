@@ -3,8 +3,8 @@ import { project, type View } from "../stage/camera.ts";
 import { spreadTags, type Box, type Choice } from "./choices.ts";
 
 export const TAG = { w: 54, h: 44 } as const;
-/** Tags hang this far under a man's peg so his number stays readable. */
-const UNDER_PX = 20;
+/** Tags hang this far under a man's peg, below his name. */
+const UNDER_PX = 38;
 
 export function placeTags(choices: readonly Choice[], view: View): Box[] {
   const at = choices.map((c) => {

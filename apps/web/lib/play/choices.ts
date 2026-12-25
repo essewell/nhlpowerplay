@@ -4,8 +4,8 @@
  * Complexity: O(C x F) for C options and F filters, C is about 80.
  */
 import type { EntryMethod, FaceoffTarget, PpFormationName } from "@powerplay/engine/sim-types.ts";
-import type { Call, CallOption, MoveLine } from "@powerplay/engine/sim-types.ts";
-import { BACK_DOOR, NET, TEMPO, type ShotOption, type SpotName } from "@powerplay/engine/constants.ts";
+import type { Call, CallOption } from "@powerplay/engine/sim-types.ts";
+import { BACK_DOOR, MOVE, NET, TEMPO, type ShotOption, type SpotName } from "@powerplay/engine/constants.ts";
 import { posOf } from "@powerplay/engine/formation.ts";
 import { buildOf, killStyleOf, setPlayReceiver, setPlayTarget } from "@powerplay/engine/tempo.ts";
 import { zoneFor } from "@powerplay/engine/likelihood.ts";
@@ -16,7 +16,7 @@ import { layoutOf, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
 import { MAN_FT } from "../stage/figure-art.ts";
 import type { DrawnPlay } from "../stage/scene.ts";
-import { drawingOf, isNext, type Next } from "./draw.ts";
+import { another, BLANK, drawingOf, lastThen, undone, type Next, type Sketch } from "./draw.ts";
 import { ENTRY_LANES, entryMethods, faceoffTakers, groupOptions, playerLabel, sortByChance, type GroupedOptions } from "./options.ts";
 import { fillCopy } from "./strings.ts";
 
@@ -30,6 +30,8 @@ export interface Choice {
   call: Call;
   label: string;
   sub: string | null;
+  /** The number on the back of the man it is about. */
+  num?: string;
   /** Said by screen readers in place of label + sub. */
   spoken: string;
   p: number;
@@ -40,19 +42,17 @@ export interface Choice {
 }
 
 /** The parts of a call picked before the last tap. null = the best one on offer. */
-export interface Setup {
+export interface Setup extends Sketch {
   mode: Mode4;
   shot: ShotOption | null;
   taker: number | null;
   method: EntryMethod | null;
   formation: PpFormationName | null;
-  /** A play being drawn, in the order the lines were drawn, and what he does at the end of it. */
-  lines: readonly MoveLine[];
-  next: Next | null;
 }
-export const FRESH_SETUP: Setup = { mode: "pass", shot: null, taker: null, method: null, formation: null, lines: [], next: null };
+export const FRESH_SETUP: Setup = { mode: "pass", shot: null, taker: null, method: null, formation: null, ...BLANK };
 
-export interface Segment { id: string; label: string; p: number | null; on: boolean; patch: Partial<Setup> }
+/** `num`: the number on his back, where the label is a man's name. */
+export interface Segment { id: string; label: string; num?: string; p: number | null; on: boolean; patch: Partial<Setup> }
 export interface Board {
   kind: "decision" | "faceoff" | "zone_entry" | "breakout";
   /** One-tap calls. */
@@ -63,6 +63,19 @@ export interface Board {
   meaning: string;
   /** The drawn play, painted on the ice. */
   drawn?: DrawnPlay;
+  sketch?: SketchBoard;
+}
+/** The steps of a drawn play, one for every man who gets the puck. */
+export interface StepTile { who: string; num: string; act: string }
+export interface SketchBoard {
+  /** The pause the step being drawn starts from. */
+  at: RunSnapshot;
+  steps: StepTile[];
+  /** Go on from the pass at the end of this step. null: there is none, or no more to add. */
+  more: Partial<Setup> | null;
+  /** Every step there is room for is on the ice. */
+  full: boolean;
+  undo: Partial<Setup>;
 }
 
 const FACEOFF_TARGETS = ["point", "half_wall", "back"] as const satisfies readonly FaceoffTarget[];
@@ -111,35 +124,44 @@ function doorWords(o: CallOption): string | null {
 }
 
 const ACTS = ["pass", "one_timer", "give_and_go", "shoot"] as const satisfies readonly Next["act"][];
-/** The skate board once there is a line on the ice: one call to make, and what he does when he is there. */
+const numOf = (snap: RunSnapshot, id: number): { num?: string } => { const n = playerLabel(snap, id).number; return n === null ? {} : { num: String(n) }; };
+const targetOf = (o: CallOption): number | null => { const t = lastThen(o); return t === null || t.type === "shoot" ? null : t.to; };
+/** The skate board once there is something on the ice: one call to make, and what he does at the end of this step. */
 function drawnBoard(snap: RunSnapshot, s: Setup): Board | null {
-  const d = drawingOf(snap, s.lines, s.next);
-  if (d === null || snap.state.carrier.kind !== "pp") return null;
-  const name = (id: number): string => playerLabel(snap, id).lastName;
-  const target = (o: CallOption): number | null => (o.call.type === "move" && o.call.then !== undefined && o.call.then.type !== "shoot" ? o.call.then.to : null);
-  const ofAct = (act: Next["act"]): CallOption[] => sortByChance(d.then.filter((o) => o.call.type === "move" && o.call.then?.type === act));
-  const chosen = s.next !== null && isNext(d.option, s.next) ? s.next : null;
+  const d = drawingOf(snap, s), id = d?.at.state.carrier.kind === "pp" ? d.at.state.carrier.id : null;
+  if (d === null || id === null) return null;
+  const name = (who: number): string => playerLabel(snap, who).lastName;
+  const ofAct = (act: Next["act"]): CallOption[] => sortByChance(d.then.filter((o) => lastThen(o)?.type === act));
+  const chosen: Next | null = d.option === d.keep || s.next === null ? null : { act: s.next.act, to: targetOf(d.option) };
   const segments: Board["segments"] = [{
-    label: fillCopy("bench.then"),
+    label: fillCopy("bench.then", { name: name(id) }),
     items: [
-      { id: "keep", label: fillCopy("bench.then.keep"), p: d.keep.p, on: chosen === null, patch: { next: null } },
+      ...(d.keep === null ? [] : [{ id: "keep", label: fillCopy("bench.then.keep"), p: d.keep.p, on: chosen === null, patch: { next: null } }]),
       ...ACTS.flatMap((act) => {
         const top = ofAct(act)[0];
-        return top === undefined ? [] : [{ id: act, label: fillCopy(`bench.then.${act}`), p: top.p, on: chosen?.act === act, patch: { next: { act, to: target(top) } } }];
+        return top === undefined ? [] : [{ id: act, label: fillCopy(`bench.then.${act}`), p: top.p, on: chosen?.act === act, patch: { next: { act, to: targetOf(top) } } }];
       }),
     ],
   }];
   if (chosen !== null && chosen.act !== "shoot") segments.push({
     label: fillCopy(chosen.act === "give_and_go" ? "bench.then.off" : "bench.then.to"),
-    items: ofAct(chosen.act).map((o) => ({ id: String(target(o)), label: name(target(o) ?? 0), p: o.p, on: chosen.to === target(o), patch: { next: { act: chosen.act, to: target(o) } } })),
+    items: ofAct(chosen.act).map((o) => ({ id: String(targetOf(o)), label: name(targetOf(o) ?? 0), ...numOf(snap, targetOf(o) ?? 0), p: o.p, on: chosen.to === targetOf(o), patch: { next: { act: chosen.act, to: targetOf(o) } } })),
   });
   const scores = chosen !== null && chosen.act !== "pass";
   const label = fillCopy("bench.drawn.go"), door = doorWords(d.option);
-  const meaning = fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null ? "bench.meaning.skate" : "bench.meaning.drawn");
+  const meaning = fillCopy(scores ? "bench.meaning.drawn.score" : chosen === null && s.before.length === 0 ? "bench.meaning.skate" : "bench.meaning.drawn");
+  const tile = (who: number, act: Next["act"] | null, moves: boolean): StepTile => ({
+    who: name(who), num: numOf(snap, who).num ?? "", act: act === null ? fillCopy(moves ? "bench.then.keep" : "bench.step.now") : fillCopy(`bench.then.${act}`),
+  });
+  const c0 = snap.state.carrier, past = s.before.map((x, i) => {
+    const prev = s.before[i - 1]?.then, who = prev?.type === "pass" ? prev.to : c0.kind === "pp" ? c0.id : 0;
+    return tile(who, x.then?.type ?? null, true);
+  });
   return {
     kind: "decision", segments, meaning: door === null ? meaning : `${door} ${meaning}`,
     choices: [{ key: "drawn", call: d.option.call, label, sub: fillCopy("bench.drawn.time", { s: d.option.durationS }), spoken: label, p: d.option.p, cut: d.option.cutByClock, at: { ...d.end, z: 0, head: 0 } }],
     drawn: d.painted,
+    sketch: { at: d.at, steps: [...past, tile(id, chosen?.act ?? null, s.lines.length > 0)], more: another(snap, d), full: s.before.length + 1 >= MOVE.STEPS_MAX, undo: undone({ ...s, next: chosen }) },
   };
 }
 
@@ -172,7 +194,7 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
         return [{ key: target, call: { ...o.call, formation }, label: fillCopy(`bench.draw.${target}`), sub: null, spoken: t(`call.faceoff.${target}`), p: o.p, cut: o.cutByClock, at: at[target], tag: fillCopy(`bench.draw.tag.${target}`) }];
       }),
       segments: [
-        { label: fillCopy("bench.taker"), items: takers.map((x) => ({ id: String(x.takerId), label: playerLabel(snap, x.takerId).lastName, p: x.p, on: x.takerId === taker, patch: { taker: x.takerId } })) },
+        { label: fillCopy("bench.taker"), items: takers.map((x) => ({ id: String(x.takerId), label: playerLabel(snap, x.takerId).lastName, ...numOf(snap, x.takerId), p: x.p, on: x.takerId === taker, patch: { taker: x.takerId } })) },
         formationSegments(formation),
       ],
       meaning: fillCopy("bench.meaning.faceoff"),
@@ -214,10 +236,10 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
           const who = playerLabel(snap, o.call.to), spot = spotOf(o.call.to), at = men.get(o.call.to) ?? { x: 60, y: 0 };
           if (o.call.rim === true) {
             const label = t("call.rim", { name: who.lastName });
-            return { key: `rim-${o.call.to}`, call: o.call, label, sub: opens(o), spoken: label, p: o.p, cut: o.cutByClock, at: { x: Math.min(RIM_TAG.X_MAX, at.x + RIM_TAG.PAST), y: Math.sign(at.y) * RIM_TAG.Y, z: 0 }, tag: fillCopy("bench.rim.tag") };
+            return { key: `rim-${o.call.to}`, call: o.call, label, ...numOf(snap, o.call.to), sub: opens(o), spoken: label, p: o.p, cut: o.cutByClock, at: { x: Math.min(RIM_TAG.X_MAX, at.x + RIM_TAG.PAST), y: Math.sign(at.y) * RIM_TAG.Y, z: 0 }, tag: fillCopy("bench.rim.tag") };
           }
           return {
-            key: String(o.call.to), call: o.call, label: who.lastName, sub: opens(o) ?? (spot === null ? null : spotName(spot)), spoken: t("call.pass", { name: who.lastName }),
+            key: String(o.call.to), call: o.call, label: who.lastName, ...numOf(snap, o.call.to), sub: opens(o) ?? (spot === null ? null : spotName(spot)), spoken: t("call.pass", { name: who.lastName }),
             p: o.p, cut: o.cutByClock, at: { ...at, z: 0, head: MAN_FT },
           };
         }),
@@ -247,7 +269,7 @@ export function boardFor(snap: RunSnapshot, s: Setup): Board | null {
           // Standing on the spot already: the tag is his. Otherwise it is where he will meet the puck.
           const man = id === null || spotOf(id) !== target?.spot ? undefined : men.get(id);
           return {
-            key: o.call.id, call: o.call, label, sub: id === null ? null : playerLabel(snap, id).lastName, spoken: t("call.setPlay", { play: words }), p: o.p, cut: o.cutByClock,
+            key: o.call.id, call: o.call, label, sub: id === null ? null : playerLabel(snap, id).lastName, ...(id === null ? {} : numOf(snap, id)), spoken: t("call.setPlay", { play: words }), p: o.p, cut: o.cutByClock,
             at: man !== undefined ? { ...man, z: 0, head: MAN_FT } : { ...(target === null ? { x: 60, y: 0 } : spotFeet(target.spot)), z: 0 },
           };
         }),
@@ -326,6 +348,13 @@ export interface Box { x: number; y: number }
 export function spreadTags(at: readonly Box[], size: { w: number; h: number }, frame: { w: number; h: number }): Box[] {
   const PASSES = 24;
   const out = at.map((p) => ({ ...p }));
+  const inside = (): void => {
+    for (const p of out) {
+      p.x = Math.max(size.w / 2 + 2, Math.min(frame.w - size.w / 2 - 2, p.x));
+      p.y = Math.max(size.h / 2 + 2, Math.min(frame.h - size.h / 2 - 2, p.y));
+    }
+  };
+  inside(); // before the first look: two tags can meet at the edge
   for (let pass = 0; pass < PASSES; pass++) {
     let moved = false;
     for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
@@ -337,11 +366,8 @@ export function spreadTags(at: readonly Box[], size: { w: number; h: number }, f
       if (ox < oy) { const d = (ox / 2 + 0.5) * (a.x <= b.x ? 1 : -1); a.x -= d; b.x += d; }
       else { const d = (oy / 2 + 0.5) * (a.y <= b.y ? 1 : -1); a.y -= d; b.y += d; }
     }
-    for (const p of out) {
-      p.x = Math.max(size.w / 2 + 2, Math.min(frame.w - size.w / 2 - 2, p.x));
-      p.y = Math.max(size.h / 2 + 2, Math.min(frame.h - size.h / 2 - 2, p.y));
-    }
     if (!moved) break;
+    inside();
   }
   return out;
 }

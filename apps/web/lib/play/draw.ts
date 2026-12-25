@@ -7,9 +7,9 @@ import { posOf } from "@powerplay/engine/formation.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
 import { tidyLine } from "@powerplay/engine/path.ts";
 import { drawnOptions } from "@powerplay/engine/sim.ts";
-import type { CallOption, MoveLine, Pt, Then } from "@powerplay/engine/sim-types.ts";
+import type { CallOption, MoveLine, Pt, Step, Then } from "@powerplay/engine/sim-types.ts";
 import type { RunSnapshot } from "../contracts.ts";
-import { paintedPlay, waysOf } from "../stage/drawn.ts";
+import { paintedPlay, playStrokes, waysOf } from "../stage/drawn.ts";
 import { project, type View } from "../stage/camera.ts";
 import { MAN_FT } from "../stage/figure-art.ts";
 import { layoutOf } from "../stage/layout.ts";
@@ -49,30 +49,66 @@ export function withLine(snap: RunSnapshot, lines: readonly MoveLine[], grab: Gr
   return [...lines.filter((l) => l.id !== grab.id), ...(path.length === 0 ? [] : [{ id: grab.id, path }])];
 }
 
+/** A play on the ice: the steps already drawn, all ending in a pass, and the one being drawn. */
+export interface Sketch { before: readonly Step[]; lines: readonly MoveLine[]; next: Next | null }
+export const BLANK: Sketch = { before: [], lines: [], next: null };
+
 export interface Drawing {
-  /** The play with what he does next, ready to call. */
+  /** The pause the step being drawn starts from, everything before it having worked. */
+  at: RunSnapshot;
+  /** The whole play as drawn so far, ready to call. */
   option: CallOption;
-  /** Without it: the chance that he keeps the puck. */
-  keep: CallOption;
-  /** Everything he could do next. */
+  /** The same with nothing at the end of this step. null: this step would be nothing at all. */
+  keep: CallOption | null;
+  /** Everything he could do at the end of this step. */
   then: CallOption[];
   /** Where he ends up, for the tag. */
   end: Vec2;
   painted: DrawnPlay;
 }
-const thenOf = (o: CallOption): Then | null => (o.call.type === "move" ? o.call.then ?? null : null);
-export const isNext = (o: CallOption, n: Next): boolean => { const t = thenOf(o); return t !== null && t.type === n.act && (t.type === "shoot" || t.to === n.to); };
+const stepsOf = (o: CallOption): Step[] => (o.call.type === "move" ? [o.call, ...(o.call.more ?? [])] : []);
+/** What happens at the end of the last step. */
+export const lastThen = (o: CallOption): Then | null => stepsOf(o).at(-1)?.then ?? null;
+export const isNext = (o: CallOption, n: Next): boolean => { const t = lastThen(o); return t !== null && t.type === n.act && (t.type === "shoot" || t.to === n.to); };
 
-/** The lines as a play. null when there are none, or the engine will not have them (never for lines from withLine at this pause). */
-export function drawingOf(snap: RunSnapshot, lines: readonly MoveLine[], next: Next | null): Drawing | null {
-  const c = snap.state.carrier;
-  if (lines.length === 0 || c.kind !== "pp" || snap.state.phase.kind !== "decision") return null;
+/** The sketch as a play. null when there is nothing on the ice, or the engine will not have it (never for lines from withLine at this pause). */
+export function drawingOf(snap: RunSnapshot, { before, lines, next }: Sketch): Drawing | null {
+  const c0 = snap.state.carrier;
+  if (c0.kind !== "pp" || snap.state.phase.kind !== "decision" || (lines.length === 0 && next === null && before.length === 0)) return null;
+  const holder = [...before].reverse().find((s) => s.then?.type === "pass")?.then, id = holder?.type === "pass" ? holder.to : c0.id;
   // The man with the puck first: that is how the play is named.
-  const ordered = [...lines].sort((a, b) => Number(b.id === c.id) - Number(a.id === c.id));
-  const r = drawnOptions(snap.state, snap.input, ordered);
+  const ordered = [...lines].sort((a, b) => Number(b.id === id) - Number(a.id === id));
+  const r = drawnOptions(snap.state, snap.input, ordered, before);
   if (!r.ok) { console.warn(`PowerPlay: this play cannot be skated: ${r.error}`); return null; }
-  const { play, give, keep, then } = r.value, men = layoutOf(snap.state).men;
-  const option = (next === null ? undefined : then.find((o) => isNext(o, next))) ?? keep;
-  const ways = waysOf(men, snap.state.ppSpots, thenOf(option)?.type === "give_and_go" ? give ?? play : play, ordered, c.id);
-  return { option, keep, then, end: ways.get(c.id)?.at(-1) ?? men.get(c.id) ?? snap.state.puck, painted: paintedPlay(men, ways, c.id, thenOf(option)) };
+  const { play, give, then, state } = r.value, at = before.length === 0 ? snap : { ...snap, state, options: [] };
+  const keep = r.value.keep ?? upTo(snap, before), option = (next === null ? undefined : then.find((o) => isNext(o, next))) ?? keep;
+  if (option === null) return null;
+  const { men } = layoutOf(at.state), act = option === keep ? null : lastThen(option);
+  const ways = waysOf(men, at.state.ppSpots, act?.type === "give_and_go" ? give ?? play : play, ordered, id);
+  return { at, option, keep, then, end: ways.get(id)?.at(-1) ?? men.get(id) ?? at.state.puck,
+    painted: { ...paintedPlay(men, ways, id, act), past: playStrokes(before, c0.id, layoutOf(snap.state).men) } };
+}
+/** The steps before this one as a play of their own. */
+function upTo(snap: RunSnapshot, before: readonly Step[]): CallOption | null {
+  const last = before.at(-1);
+  if (last?.then?.type !== "pass") return null;
+  const { then } = last, r = drawnOptions(snap.state, snap.input, last.lines, before.slice(0, -1));
+  return r.ok ? r.value.then.find((o) => isNext(o, { act: "pass", to: then.to })) ?? null : null;
+}
+
+/** The sketch with a new step begun after the pass at the end of this one. null without a pass, or when play would stop first. */
+export function another(snap: RunSnapshot, d: Drawing): Sketch | null {
+  const before = stepsOf(d.option);
+  if (d.option === d.keep || before.at(-1)?.then?.type !== "pass" || before.length >= MOVE.STEPS_MAX) return null;
+  const clean = before.map(({ lines, then }): Step => ({ lines, ...(then === undefined ? {} : { then }) }));
+  return drawnOptions(snap.state, snap.input, [], clean).ok ? { before: clean, lines: [], next: null } : null;
+}
+
+/** One thing less on the ice: the last line, then what he does, then back into the step before. O(1). */
+export function undone(s: Sketch): Sketch {
+  if (s.lines.length > 0) return { ...s, lines: s.lines.slice(0, -1), next: s.lines.length === 1 ? null : s.next };
+  if (s.next !== null) return { ...s, next: null };
+  const last = s.before.at(-1);
+  if (last?.then?.type !== "pass") return BLANK;
+  return { before: s.before.slice(0, -1), lines: last.lines, next: { act: "pass", to: last.then.to } };
 }

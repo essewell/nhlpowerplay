@@ -17,16 +17,17 @@ const SEEDS = 12;
 /** Node versions differ in the last digit of Math.exp. The engine rounds before every draw, so that changes no run. */
 const DIGITS = 12;
 const steady = (_key: string, v: unknown): unknown => (typeof v === "number" ? Number(v.toPrecision(DIGITS)) : v);
-const LOCK = { version: 5, fingerprint: 3473246358 };
+/** `long`: the same with plays of several steps in them, which came later and changed no run without one. */
+const LOCK = { version: 5, fingerprint: 3473246358, long: 2228732931 };
 
-test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
+function fingerprint(long: boolean): number {
   const ends: unknown[] = [];
   for (const [name, make] of Object.entries(ALL_FIXTURES)) {
     for (let seed = 1; seed <= SEEDS; seed++) {
       const input = make({ seed });
       const rng = mulberry32(fnv1a(`${name}:${seed}`));
       const pick: Policy = (options, state) => {
-        const drawn = state.callCount % 3 === 1 ? drawnPlay(state, input, rng) : null;
+        const drawn = state.callCount % 3 === 1 ? drawnPlay(state, input, rng, long) : null;
         if (drawn !== null) return drawn;
         const option = options[Math.floor(rng() * options.length)];
         assert.ok(option);
@@ -39,5 +40,9 @@ test("the engine replays saved runs the same way, or RUN_VERSION was raised", ()
       ends.push([name, seed, end.value.log]);
     }
   }
-  assert.deepEqual({ version: RUN_VERSION, fingerprint: fnv1a(JSON.stringify(ends, steady)) }, LOCK);
+  return fnv1a(JSON.stringify(ends, steady));
+}
+
+test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
+  assert.deepEqual({ version: RUN_VERSION, fingerprint: fingerprint(false), long: fingerprint(true) }, LOCK);
 });

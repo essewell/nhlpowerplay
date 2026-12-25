@@ -21,7 +21,8 @@ test("S opens the net, Escape goes back to Pass, and the ice shows the same call
   for (const [key, m] of [["k", "skate"], ["s", "shoot"], ["Escape", "pass"]] as const) {
     await page.keyboard.press(key);
     await expect(mode(page, m)).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(async () => JSON.stringify(await onIce()) === JSON.stringify(await inDock()), { message: `${m}: tags and keys agree` }).toBe(true);
+    // The draw board keeps the ice clear for drawing.
+    await expect.poll(async () => JSON.stringify(await onIce()) === JSON.stringify(m === "skate" ? [] : await inDock()), { message: `${m}: tags and keys agree` }).toBe(true);
   }
   expect((await page.locator("[data-tag]").evaluateAll((els) => els.filter((e) => (e as HTMLElement).tabIndex >= 0 || e.closest("[aria-hidden=true]") === null))).length, "tags stay out of the tab order and the accessibility tree").toBe(0);
 });

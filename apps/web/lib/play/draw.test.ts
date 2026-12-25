@@ -12,7 +12,7 @@ import { layoutOf } from "../stage/layout.ts";
 import { cameraFor } from "../stage/stations.ts";
 import { pauses } from "../testing/pauses.ts";
 import { boardFor, drawRead, FRESH_SETUP, pressureOf, shotRead, type Setup } from "./choices.ts";
-import { drawingOf, grabAt, withLine } from "./draw.ts";
+import { another, BLANK, drawingOf, grabAt, undone, withLine, type Sketch } from "./draw.ts";
 import { fillCopy } from "./strings.ts";
 
 const VP = { w: 366, h: 380 };
@@ -53,7 +53,7 @@ test("withLine: whatever a thumb scribbles is a line the engine takes, one per m
       if (mine !== undefined) assert.equal(lineProblem(posOf(x), mine.path, x.id === carrier(snap) ? MOVE.CARRY_MAX_FT : MOVE.FREE_MAX_FT), null, label);
     }
     assert.equal(new Set(lines.map((l) => l.id)).size, lines.length, label);
-    assert.equal(lines.length === 0, drawingOf(snap, lines, null) === null, label);
+    assert.equal(lines.length === 0, drawingOf(snap, { ...BLANK, lines }) === null, label);
     const first = lines[0];
     if (first === undefined) continue;
     const from = posOf(snap.state.ppSpots.find((x) => x.id === first.id) ?? assert.fail());
@@ -93,6 +93,45 @@ test("the board of a drawn play: one call the engine accepts at its own chance, 
     assert.deepEqual(boardFor(snap, { ...setup, next: { act: "pass", to: -1 } }), b, `${label}: a pass to nobody is no pass`);
   }
   assert.ok(shots > 20 && gives > 20, `${shots} preset shots, ${gives} give-and-gos`);
+});
+
+test("a play of several steps: every step starts where the last one leaves them, at the chance of the whole, and comes apart again step by step", () => {
+  let deep = 0, full = 0;
+  for (const { snap, label } of DECISIONS.filter((_, i) => i % 3 === 0)) {
+    let setup: Setup = { ...FRESH_SETUP, mode: "skate" };
+    const trail: Sketch[] = [];
+    for (let n = 1; ; n++) {
+      const at: RunSnapshot = boardFor(snap, setup)?.sketch?.at ?? snap, id = carrier(at), me = posOf(at.state.ppSpots.find((x) => x.id === id) ?? assert.fail());
+      // A line every other step; in between he passes from where he stands.
+      const lines = n % 2 === 1 ? withLine(at, [], { id, from: me, base: [] }, [{ x: me.x + 6, y: me.y * 0.6 }]) : [];
+      const mate = at.state.ppSpots.find((x) => x.id !== id)?.id ?? assert.fail();
+      setup = { ...setup, lines, next: { act: "pass", to: mate } };
+      const b = boardFor(snap, setup), c = b?.choices[0];
+      assert.ok(b?.sketch !== undefined && c !== undefined, `${label} step ${n}`);
+      assert.deepEqual([b.sketch.steps.length, b.sketch.at.state.carrier], [n, { kind: "pp", id }], label);
+      const priced = priceCalls(snap.state, snap.input, [c.call]);
+      assert.ok(priced.ok && Math.abs((priced.value.priced[0]?.option.p ?? 0) - c.p) < 1e-12, `${label} step ${n}`);
+      if (n > 1) assert.ok((b.drawn?.past ?? []).length > 0, `${label}: the steps before stay on the ice`);
+      trail.push({ before: setup.before, lines, next: setup.next });
+      if (b.sketch.more === null) { assert.ok(n === MOVE.STEPS_MAX ? b.sketch.full : c.cut || !applyCall(snap.state, snap.input, { ...(c.call.type === "move" ? c.call : assert.fail()), more: [...(c.call.type === "move" ? c.call.more ?? [] : []), { lines: [], then: { type: "pass", to: id } }] }, snap.state.callCount).ok, `${label} step ${n}`); full += Number(n === MOVE.STEPS_MAX); break; }
+      setup = { ...setup, ...b.sketch.more };
+      const open = boardFor(snap, setup);
+      assert.equal(open?.choices[0]?.p, c.p, `${label}: a step with nothing in it changes nothing`);
+      assert.ok(open?.segments[0]?.items.find((i) => i.on)?.id === "keep", label);
+      deep++;
+    }
+    let back: Sketch = setup;
+    for (const was of trail.reverse()) {
+      assert.deepEqual({ before: back.before, lines: back.lines, next: back.next }, was, label);
+      while (undone(back).before.length === back.before.length && undone(back) !== BLANK) back = undone(back);
+      back = undone(back);
+    }
+    assert.deepEqual(back, BLANK, label);
+  }
+  assert.ok(deep > 100 && full > 20, `${deep} steps added, ${full} full plays`);
+  const { snap } = DECISIONS[0] ?? assert.fail("no pause"), d = drawingOf(snap, { ...BLANK, next: { act: "shoot", to: null } });
+  assert.ok(d === null || another(snap, d) === null, "nothing comes after a shot");
+  assert.equal(drawingOf(snap, BLANK), null);
 });
 
 test("a back door says how far the kill has lost him, and skating says when the far post is open", () => {

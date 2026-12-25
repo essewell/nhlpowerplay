@@ -15,7 +15,7 @@ import { doubleMinor, fiveOnFour, regOtFourOnThree, sixOnFourGoaliePulled, stagg
 import { posOf } from "./formation.ts";
 import { tidyLine } from "./path.ts";
 import type { Call, RunInput, RunState } from "./sim-types.ts";
-import { applyCall, initRun, legalCalls } from "./sim.ts";
+import { applyCall, initRun, legalCalls, priceCalls } from "./sim.ts";
 
 const RUNS = Number(process.env.MC_RUNS ?? 600);
 const MAX_SIGMA = 4;
@@ -55,6 +55,14 @@ function drawn(s: RunState): Call[] {
     { type: "move", lines, then: { type: "give_and_go", to: cutter.id, corner: "top_left" } }];
   const door = tidyLine(posOf(cutter), [{ x: 84, y: -side * 8 }], 64);
   if (door.length > 0) plays.push({ type: "move", lines: [{ id: cutter.id, path: door }], then: { type: "one_timer", to: cutter.id, corner: "bottom_right" } });
+  // Several steps: over to the cutter, who shoots; over, a skate and back for a shot; and one that leaves the last touch open.
+  const over = { lines, then: { type: "pass", to: cutter.id } } as const, at = lines[1]?.path.at(-1);
+  if (at === undefined) return plays;
+  const across = tidyLine({ x: at[0], y: at[1] }, [{ x: at[0] - 8, y: side * 6 }], 40);
+  plays.push({ type: "move", ...over, more: [{ lines: [], then: { type: "shoot", option: "snap", corner: "five_hole" } }] });
+  if (across.length > 0) plays.push(
+    { type: "move", ...over, more: [{ lines: [{ id: cutter.id, path: across }], then: { type: "pass", to: me.id } }, { lines: [], then: { type: "shoot", option: "wrist", corner: "top_right" } }] },
+    { type: "move", ...over, more: [{ lines: [{ id: cutter.id, path: across }] }] });
   return plays;
 }
 
@@ -83,6 +91,8 @@ for (const [name, input] of Object.entries({
         if (o.value > (byType.get(type)?.value ?? -Infinity)) byType.set(type, o);
       });
       if (state.phase.kind === "decision") for (const [i, call] of drawn(state).entries()) {
+        // The last seconds have no room for every step.
+        if (call.type === "move" && call.more !== undefined && !priceCalls(state, input, [call]).ok) continue;
         const o = val(evaluatePause(state, input, call)).options.at(-1);
         if (o?.call.type === "move") byType.set(`drawn ${i}`, o);
       }

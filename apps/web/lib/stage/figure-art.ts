@@ -34,6 +34,8 @@ export interface TinGoalie { x: number; y: number; turn: number; /** Glove on th
 export const MAN_FT = 12.5;
 export const WOOD = "#E9B872";
 const GOALIE_FT = 10.5;
+/** Radians he tips over at full reach. */
+const LEAN = 0.22;
 const EDGE = 0.16; // a sheet of tin never quite vanishes edge-on
 
 type Pt = readonly [number, number];
@@ -234,13 +236,26 @@ export function drawMan(ctx: Ctx, v: View, m: TinMan, k: Coat): void {
   ctx.restore();
 }
 
+/** What a goalie stops it with. `gap`: between the pads. */
+export type SavePart = "glove" | "blocker" | "pad" | "gap";
+/** Where a part of him is on the ice (ft), so the puck can meet it: the same art and transform as drawGoalie. `side`: the pad on the viewer's right is 1. O(1). */
+export function partAt(g: TinGoalie, part: SavePart, side: 1 | -1 = 1): { x: number; y: number; z: number } {
+  const drop = g.drop ?? 0, reach = g.reach ?? 0, high = g.high ?? 0, s = g.gloveRight ? 1 : -1, splay = 0.08 + drop * 0.95;
+  const [px, py] = part === "glove" ? [s * (34 + Math.max(0, s * reach) * 12), -52 - Math.max(0, high) * 26]
+    : part === "blocker" ? [-s * (33 + Math.max(0, -s * reach) * 12), -52 - Math.max(0, -high) * 24]
+      : part === "pad" ? [side * (13 + Math.sin(splay) * 21), -40 + Math.cos(splay) * 21] : [0, -22];
+  const lean = reach * LEAN, y = py + drop * 14, u = GOALIE_FT / 100;
+  const across = (px * Math.cos(lean) - y * Math.sin(lean)) * u, up = -(px * Math.sin(lean) + y * Math.cos(lean)) * u;
+  return { x: g.x + Math.sin(g.turn) * across, y: g.y - Math.cos(g.turn) * across, z: Math.max(0, up) };
+}
+
 export function drawGoalie(ctx: Ctx, v: View, g: TinGoalie, k: Coat): void {
   const drop = g.drop ?? 0, reach = g.reach ?? 0, high = g.high ?? 0;
   drawShadow(ctx, v, g.x, g.y, 0, 1.25);
   drawPeg(ctx, v, g.x, g.y, "kill");
   ctx.save();
   ctx.lineJoin = "round";
-  stand(ctx, v, g.x, g.y, 0.3, g.turn, reach * 0.22, GOALIE_FT);
+  stand(ctx, v, g.x, g.y, 0.3, g.turn, reach * LEAN, GOALIE_FT);
   const s: 1 | -1 = g.gloveRight ? 1 : -1;
   const dy = drop * 14;
   // Pads: two big white slabs, splaying as he drops.

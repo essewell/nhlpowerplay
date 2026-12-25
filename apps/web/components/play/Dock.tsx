@@ -2,10 +2,13 @@
 
 /** The bench under the glass: the same calls as the tags on the ice, as real keys, plus what has to be picked first. */
 import { useId } from "react";
+import { BLANK } from "../../lib/play/draw.ts";
 import { chance, FRESH_SETUP, MODES4, type Board, type Choice, type Mode4, type Setup } from "../../lib/play/choices.ts";
 import { fillCopy } from "../../lib/play/strings.ts";
 import { pctValue, t } from "../../lib/copy.ts";
+import type { Coat } from "../../lib/stage/kits.ts";
 import { cx, FOCUS_RING } from "../ui/cx.ts";
+import { Num } from "./Num.tsx";
 
 /** Letters that fit a quarter of a phone at the usual size. */
 const LONG_LABEL = 9;
@@ -23,8 +26,8 @@ const SHARE: Record<Share, string> = {
 const shareOf = (i: number, count: number, net: boolean): Share => (net ? (i < 2 ? "half" : "third") : count % 2 === 1 && i === 0 ? "row" : "half");
 
 /** One call: name on the left, chance on the right. */
-function CallKey({ choice, n, hot, disabled, share, onPick, onHot }: {
-  choice: Choice; n: number; hot: boolean; disabled: boolean; share: Share;
+function CallKey({ choice, n, coat, hot, disabled, share, onPick, onHot }: {
+  choice: Choice; n: number; coat: Coat; hot: boolean; disabled: boolean; share: Share;
   onPick: (c: Choice) => void; onHot: (key: string | null) => void;
 }) {
   const pct = pctValue(choice.p);
@@ -43,7 +46,7 @@ function CallKey({ choice, n, hot, disabled, share, onPick, onHot }: {
     >
       <span className="hidden w-4 shrink-0 text-sm font-semibold opacity-60 lg:inline" aria-hidden="true">{n}</span>
       <span className="min-w-0 grow text-left leading-[1.1]">
-        <span className="block truncate font-bold">{choice.label}</span>
+        <span className="flex min-w-0 items-center gap-1.5"><Num n={choice.num} coat={coat} /><span className="block truncate font-bold">{choice.label}</span></span>
         {choice.cut ? <span className="block text-[13px] font-medium leading-tight">{fillCopy("bench.cut")}</span>
           : choice.sub === null ? null : <span className="block truncate text-[13px] font-medium leading-tight opacity-80">{choice.sub}</span>}
       </span>
@@ -52,7 +55,7 @@ function CallKey({ choice, n, hot, disabled, share, onPick, onHot }: {
   );
 }
 
-function Segments({ label, items, disabled, onPatch }: Board["segments"][number] & { disabled: boolean; onPatch: (p: Partial<Setup>) => void }) {
+function Segments({ label, items, coat, disabled, onPatch }: Board["segments"][number] & { coat: Coat; disabled: boolean; onPatch: (p: Partial<Setup>) => void }) {
   const id = useId();
   return (
     <div role="radiogroup" aria-labelledby={id} className="flex flex-col gap-1">
@@ -70,7 +73,7 @@ function Segments({ label, items, disabled, onPatch }: Board["segments"][number]
             className={cx("pick", FOCUS_RING, it.on && "pick-on", (items.length > 4 || items.some((x) => x.label.length > LONG_LABEL)) && "px-0.5 text-[13px]")}
           >
             <span className="block w-full truncate">{it.label}</span>
-            {it.p === null ? null : <span className="tnum block text-[13px] font-medium leading-none">{chance(it.p)}</span>}
+            {it.p === null ? null : <span className="tnum flex items-center gap-1 text-[13px] font-medium leading-none"><Num n={it.num} coat={coat} />{chance(it.p)}</span>}
           </button>
         ))}
       </div>
@@ -93,7 +96,33 @@ function Pressure({ level }: { level: number }) {
   );
 }
 
-export function Dock({ board, setup, counts, title, read, pressure, hot, disabled, onPick, onHot, onSetup, children }: {
+/** The play so far, a tile for every man who gets the puck, and the key that adds the next one. */
+function Steps({ sketch, coat, disabled, onNext }: { sketch: NonNullable<Board["sketch"]>; coat: Coat; disabled: boolean; onNext: () => void }) {
+  const { steps, more, full } = sketch;
+  return (
+    <div className="flex gap-1.5">
+      <ol aria-label={fillCopy("bench.steps.aria")} className="m-0 flex min-w-0 list-none gap-1.5 p-0" style={{ flex: steps.length }}>
+        {steps.map((s, i) => (
+          <li key={i} aria-current={i === steps.length - 1 ? "step" : undefined} className={cx("flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-part border-2 px-1 leading-none", i === steps.length - 1 ? "border-board" : "border-ink bg-room-deep")}>
+            <span className="flex w-full min-w-0 items-center justify-center gap-1"><Num n={s.num} coat={coat} /><span className="truncate text-[14px] font-bold leading-tight">{s.who}</span></span>
+            <span className="truncate text-[13px] font-medium leading-tight text-ice-shade">{s.act}</span>
+          </li>
+        ))}
+      </ol>
+      {full ? null : (
+        <button type="button" data-next-step disabled={disabled || more === null} onClick={onNext} className={cx("pick", more !== null && "pick-go", FOCUS_RING)}>
+          <span className="block font-extrabold">+ {fillCopy("bench.step.more")}</span>
+          {more === null ? <span className="block text-[13px] font-medium leading-none">{fillCopy("bench.step.after")}</span> : null}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Dock({ board, setup, counts, title, titleNum, coat, read, pressure, hot, disabled, onPick, onHot, onSetup, children }: {
+  /** Your sweater: every number in the dock is cut out of it. */
+  coat: Coat;
+  titleNum: string | undefined;
   board: Board;
   setup: Setup;
   counts: Record<Mode4, number>;
@@ -107,17 +136,17 @@ export function Dock({ board, setup, counts, title, read, pressure, hot, disable
   onSetup: (patch: Partial<Setup>) => void;
   children?: React.ReactNode;
 }) {
-  const drawn = board.drawn !== undefined;
+  const { sketch } = board, drawn = sketch !== undefined;
   const net = board.kind === "decision" && setup.mode === "shoot" && board.choices.length === 5;
   return (
     <div className="flex flex-col gap-2.5 lg:h-full">
       <div className="flex flex-col gap-0.5">
         {/* A drawn play needs the room on a phone, and the ice shows who has the puck. */}
-        <h2 className={cx("type-wide m-0 text-[20px] leading-tight lg:text-[23px]", drawn && "sr-only side:not-sr-only")}>{title}</h2>
+        <h2 className={cx("type-wide m-0 text-[20px] leading-tight lg:text-[23px]", drawn && "sr-only side:not-sr-only")}>{titleNum === undefined ? null : <><Num n={titleNum} coat={coat} />{" "}</>}{title}</h2>
         {pressure === null || drawn ? null : <Pressure level={pressure} />}
         {drawn && board.segments.length > 1 ? null : <p className="m-0 text-[15px] leading-snug text-ice-shade">{read}</p>}
       </div>
-      {board.kind === "decision" ? (
+      {sketch !== undefined ? <Steps sketch={sketch} coat={coat} disabled={disabled} onNext={() => { if (sketch.more !== null) onSetup(sketch.more); }} /> : board.kind === "decision" ? (
         <div role="group" aria-label={fillCopy("play.sheet.aria")} className="grid grid-cols-4 gap-1.5">
           {MODES4.map((m) => (
             <button
@@ -134,16 +163,16 @@ export function Dock({ board, setup, counts, title, read, pressure, hot, disable
           ))}
         </div>
       ) : null}
-      {board.segments.map((s) => <Segments key={s.label} {...s} disabled={disabled} onPatch={onSetup} />)}
+      {board.segments.map((s) => <Segments key={s.label} {...s} coat={coat} disabled={disabled} onPatch={onSetup} />)}
       {board.choices.length === 0 ? <p className="m-0">{fillCopy("bench.none")}</p> : (
         <div className={cx("gap-1.5 side:gap-2", drawn ? "grid grid-cols-[minmax(0,1fr)_auto_auto] lg:grid-cols-2" : "grid grid-cols-6 side:grid-cols-1")}>
           {board.choices.map((c, i) => (
-            <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={drawn ? "own" : shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
+            <CallKey key={c.key} choice={c} coat={coat} n={i + 1} hot={hot === c.key} disabled={disabled} share={drawn ? "own" : shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
           ))}
-          {drawn ? (
+          {sketch !== undefined ? (
             <>
-              <button type="button" data-undo disabled={disabled} onClick={() => onSetup({ lines: setup.lines.slice(0, -1) })} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.undo")}</button>
-              <button type="button" data-clear disabled={disabled} onClick={() => onSetup({ lines: [], next: null })} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.clear")}</button>
+              <button type="button" data-undo disabled={disabled} onClick={() => onSetup(sketch.undo)} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.undo")}</button>
+              <button type="button" data-clear disabled={disabled} onClick={() => onSetup(BLANK)} className={cx("pick min-w-16", FOCUS_RING)}>{fillCopy("bench.drawn.clear")}</button>
             </>
           ) : null}
         </div>

@@ -432,7 +432,7 @@ export const COPY = {
 
   // ---- At the bench (with lib/play/strings.ts)
   "pause.tab.pass": "Pass",
-  "pause.tab.skate": "Skate",
+  "pause.tab.skate": "Draw",
   "pause.tab.shoot": "Shoot",
   "pause.tab.setplay": "Set play",
   "pause.loading.scenario": "Setting the lines…",
