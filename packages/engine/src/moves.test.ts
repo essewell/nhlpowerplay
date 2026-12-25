@@ -350,7 +350,7 @@ function threeSteps(s: RunState): { call: Extract<Call, { type: "move" }>; steps
   return { call: { type: "move", ...steps[0], more: [steps[1], steps[2]] }, steps };
 }
 /** The state without what only counts calls. */
-const played = ({ callCount: _c, log, ...rest }: RunState) => ({ ...rest, log: log.filter((e) => e.kind !== "call" && e.kind !== "next").map(({ i: _i, callIndex: _n, ...e }) => e) });
+const played = (s: RunState) => ({ ...s, callCount: 0, log: s.log.filter((e) => e.kind !== "call" && e.kind !== "next").map((e) => ({ ...e, i: 0, callIndex: null })) });
 
 test("several steps: exactly the same calls made one after the other, and it stops where a pass does not get there", () => {
   const input = fiveOnFour({ kill: "box" }), s0 = holding(input, "half_wall_left"), { call, steps } = threeSteps(s0), ran = [0, 0, 0, 0];
