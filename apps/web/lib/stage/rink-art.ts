@@ -183,7 +183,8 @@ function drawBoards(ctx: Ctx, v: View): void {
   ctx.stroke();
 }
 
-const CROWD_COATS = [[211, 32, 46], [255, 198, 26], [251, 251, 246], [42, 91, 224], [14, 124, 102], [240, 138, 36]] as const;
+/** Blues, white and a little red: yellow is what you can press, and nothing up there is. */
+const CROWD_COATS = [[42, 91, 224], [36, 66, 168], [251, 251, 246], [96, 128, 206], [211, 32, 46], [28, 52, 138], [160, 178, 214]] as const;
 const CROWD_FACE = [244, 217, 184] as const;
 /** The house lights are down: every row is dimmed toward the room colour. */
 const ROOM_RGB = [15, 34, 108] as const;

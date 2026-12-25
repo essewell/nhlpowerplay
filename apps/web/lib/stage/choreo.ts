@@ -114,7 +114,7 @@ class Director {
   private readonly light: Track<LightKey>;
   private readonly spot: Track<"x" | "y">;
   /** A drawn play stays on the ice until everybody is where it sent him. */
-  play: { lines: DrawnPlay; until: number } | null = null;
+  readonly plays: { lines: DrawnPlay; from: number; until: number }[] = [];
   /** The shot, while it is on its way. */
   flight: { t0: number; t1: number; to: ShotFlight["to"] } | null = null;
   readonly camera: CameraMove[] = [];
@@ -232,12 +232,13 @@ class Director {
   }
 
   timeline(duration: number, replay: Timeline["replay"], result = duration): Timeline {
-    const { men, leaving, kill, goalie, puck, light, spot, o, play, flight } = this;
+    const { men, leaving, kill, goalie, puck, light, spot, o, plays, flight } = this;
     return {
       duration, result, replay, camera: this.camera, cues: this.cues,
       sample: (t) => {
         const T = Math.max(0, t);
         const p = puck.at(T), l = light.at(T), g = goalie.at(T), sp = spot.at(T);
+        const play = plays.find((x) => T >= x.from && T < x.until);
         const you: SceneMan[] = [...men].flatMap(([id, tr]) => {
           if (T >= (leaving.get(id) ?? Infinity)) return [];
           const m = tr.at(T);
@@ -261,7 +262,7 @@ class Director {
           },
           lamp: l.lamp, house: l.house, cheer: l.cheer, cheerPhase: T / 1000,
           bulge: { amount: l.bulge, y: l.by, z: l.bz }, hush: l.hush, spot: { x: sp.x, y: sp.y },
-          ...(play !== null && T < play.until ? { play: play.lines } : {}),
+          ...(play === undefined ? {} : { play: play.lines }),
         };
       },
     };
@@ -404,7 +405,7 @@ export function choreograph(prev: Pause, next: StageState, events: readonly RunE
           const ways = waysOf(men, now.ppSpots, play.value, lines, id), wall = ways.get(toId)?.at(-1) ?? d.manAt(toId, t);
           const between = afterGive(now as RunState, play.value, id, toId, o.kill);
           const ms = MS.SKATE_MIN + Math.max(...[...ways.values()].map(wayLength)) * MS.SKATE_PER_FT;
-          d.play = { lines: paintedPlay(men, ways, id, thenOf(call)), until: t + ms };
+          d.plays.push({ lines: paintedPlay(men, ways, id, thenOf(call)), from: d.plays.length === 0 ? 0 : t, until: t + ms });
           skateAll(ways, ms);
           d.cue(t, "skate", pan(d.manAt(id, t)));
           const stop = hit ? bladeAt(wall) : events.slice(i + 1).map(at).find((p) => p !== null) ?? midpoint(d.puckAt(t), wall);
@@ -478,7 +479,7 @@ export function choreograph(prev: Pause, next: StageState, events: readonly RunE
         const share = lost === null || wayLength(mine) === 0 ? 1 : nearestAlong(mine, lost) / wayLength(mine);
         const ms = (MS.SKATE_MIN + far * MS.SKATE_PER_FT) * Math.max(0.2, share);
         skateAll(ways, ms, share, id);
-        if (text !== null) d.play = { lines: paintedPlay(men, ways, id, then), until: t + ms };
+        if (text !== null) d.plays.push({ lines: paintedPlay(men, ways, id, then), from: d.plays.length === 0 ? 0 : t, until: t + ms });
         d.cue(t, "skate", pan(from)); d.cue(t + ms * 0.5, "skate", pan(mine[mine.length - 1] ?? from));
         const after = afterPlay(now as RunState, play.value, id, o.kill, then?.type === "shoot");
         chase(ms, after.ok ? layoutOf(after.value) : undefined);

@@ -157,7 +157,7 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   if (scene.lamp > 0.05) {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
-    ctx.fillStyle = `rgba(255,30,50,${0.5 * scene.lamp})`;
+    ctx.fillStyle = `rgba(255,30,50,${0.25 * scene.lamp})`;
     ctx.fillRect(0, 0, vp.w, vp.h);
     ctx.restore();
   }
@@ -179,7 +179,9 @@ let family: string | null = null;
 const pageFont = (): string => (family ??= typeof getComputedStyle === "undefined" || typeof document === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily);
 /** His name in white with the ink keyline everything on the table has. O(1). */
 function paintName(ctx: Ctx, view: View, m: SceneMan, name: string): void {
-  const p = projectSpot(view, m), size = Math.min(NAME.MAX, Math.max(NAME.MIN, p.s * NAME.PER_FT));
+  const p = projectSpot(view, m);
+  if (p.x < 0 || p.x > view.vp.w) return; // out of the picture, name and all
+  const size = Math.min(NAME.MAX, Math.max(NAME.MIN, p.s * NAME.PER_FT));
   ctx.font = `800 ${size}px ${pageFont()}`;
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   const half = ctx.measureText(name).width / 2 + size * NAME.INK, x = Math.max(half, Math.min(view.vp.w - half, p.x)), y = p.y + p.s * NAME.UNDER_FT + NAME.UNDER_PX;
