@@ -104,6 +104,7 @@ test("by mouse on a desktop: draw, undo, draw again, run it with the 1 key", asy
   await expect(drawnKey(page)).toHaveCount(0);
   await draw();
   await expect(drawnKey(page)).toBeVisible();
+  expect(await drawnKey(page).locator(".truncate").evaluateAll((all) => all.every((el) => el.scrollWidth <= el.clientWidth)), "nothing on the key is cut off").toBe(true);
   expect((await savedRun(page, "daily"))?.calls).toHaveLength(n);
   await page.keyboard.press("1");
   await landed(page, "daily", n + 1);

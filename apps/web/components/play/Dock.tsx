@@ -14,7 +14,7 @@ const MODE_COPY = { pass: "pause.tab.pass", skate: "pause.tab.skate", shoot: "pa
 /** How much of a phone's row a key takes. Beside the rink every key has its own row. */
 type Share = "own" | "row" | "half" | "third";
 const SHARE: Record<Share, string> = {
-  own: "",
+  own: "lg:col-span-2",
   row: "col-span-6 side:col-span-1",
   half: "col-span-3 side:col-span-1",
   third: "col-span-2 flex-col items-start justify-center gap-0.5 side:col-span-1 side:flex-row side:items-center side:justify-start side:gap-2",
@@ -136,7 +136,7 @@ export function Dock({ board, setup, counts, title, read, pressure, hot, disable
       ) : null}
       {board.segments.map((s) => <Segments key={s.label} {...s} disabled={disabled} onPatch={onSetup} />)}
       {board.choices.length === 0 ? <p className="m-0">{fillCopy("bench.none")}</p> : (
-        <div className={cx("gap-1.5 side:gap-2", drawn ? "grid grid-cols-[minmax(0,1fr)_auto_auto]" : "grid grid-cols-6 side:grid-cols-1")}>
+        <div className={cx("gap-1.5 side:gap-2", drawn ? "grid grid-cols-[minmax(0,1fr)_auto_auto] lg:grid-cols-2" : "grid grid-cols-6 side:grid-cols-1")}>
           {board.choices.map((c, i) => (
             <CallKey key={c.key} choice={c} n={i + 1} hot={hot === c.key} disabled={disabled} share={drawn ? "own" : shareOf(i, board.choices.length, net)} onPick={onPick} onHot={onHot} />
           ))}
