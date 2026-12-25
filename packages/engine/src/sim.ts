@@ -364,7 +364,7 @@ type Detail = Record<string, string | number | boolean>;
 
 /** O(1). Bernoulli(p) compared as integers; logged with p and u. `detail` may depend on the outcome (who got the puck). */
 function draw(m: Sim, name: string, p: number, detail: Detail | ((hit: boolean) => Detail) = {}): boolean {
-  if (m.sure === true) return true;
+  if (m.sure === true) { log(m, `draw:${name}`, { p, detail: { ...(typeof detail === "function" ? detail(true) : detail), hit: true } }); return true; }
   const { q, u } = nextQuantum(m);
   const hit = q < Math.round(p * PROB_QUANTUM);
   log(m, `draw:${name}`, { p, u, detail: { ...(typeof detail === "function" ? detail(hit) : detail), hit } });
@@ -811,11 +811,12 @@ const standing = (v: View, me: Skater): Played =>
 /** Did the pass of a step get to `to`, with play going on? O(1). */
 const arrived = (s: RunState, to: number): boolean => s.phase.kind === "decision" && s.carrier.kind === "pp" && s.carrier.id === to && s.arrival?.how === "pass";
 
-/** The very pause a step leads to when its pass gets there, clock and penalties included. null: play is stopped first. O(K^3 + S^2 + D). */
+/** The very pause a step leads to when its pass gets there, clock and penalties included; its log is that step alone. null: play is stopped first. O(K^3 + S^2 + D). */
 function stepped(v: View, e: Evaluated, to: number): Result<RunState | null> {
   const abs = absS(v.s.clock, v.gt);
   if (!abs.ok) return abs;
   const m: Sim = { input: v.input, gt: v.gt, kill: v.kill, s: cloneState({ ...v.s, log: [] }), abs: abs.value, ci: null, sure: true };
+  log(m, "call", { p: e.option.p, detail: callDetail(e.option.call) });
   const r = timed(m, e.option.durationS, "move", () => resolvePlan(m, e.plan));
   return !r.ok ? r : ok(arrived(m.s, to) ? m.s : null);
 }
@@ -1362,11 +1363,15 @@ function stateAfter(v: View, plan: Plan): Result<RunState> | null {
   if (c.kind !== "pp") return null;
   if (plan.kind === "move") return afterPlay(v.s, plan.play, c.id, v.kill);
   if (plan.kind !== "pass" && plan.kind !== "rim") return null;
-  const to = placeOf(v, plan.to);
-  if (!to.ok) return to;
-  const puck = posOf(to.value), arrival: Arrival = plan.kind === "rim" ? plan.arrival : { from: copyVec(v.s.puck), how: "pass", n: plan.n };
-  const pk = pkShape(puck, arrival, v.s.pkPos.length, v.kill, false, loners(v.s.ppSpots, plan.to));
-  return pk.ok ? ok({ ...v.s, puck, arrival, pkPos: pk.value, goalie: goalieFor(puck, arrival), carrier: { kind: "pp", id: plan.to } }) : pk;
+  return afterPass(v.s, plan.to, v.kill, plan.kind === "rim" ? plan.arrival : undefined);
+}
+
+/** The state in front of `to` when the puck gets to him, by a plain pass unless `arrival` says otherwise. O(S + D). */
+export function afterPass(s: RunState, to: number, kill: KillStyle, arrival: Arrival = { from: copyVec(s.puck), how: "pass", n: nextBuild(s.arrival) }): Result<RunState> {
+  const at = placeOf({ s }, to);
+  if (!at.ok) return at;
+  const puck = posOf(at.value), pk = pkShape(puck, arrival, s.pkPos.length, kill, false, loners(s.ppSpots, to));
+  return pk.ok ? ok({ ...s, puck, arrival, pkPos: pk.value, goalie: goalieFor(puck, arrival), carrier: { kind: "pp", id: to } }) : pk;
 }
 
 /** Chance of the best shot from a state with the puck on a PP stick, 0 where there is none. Same price as the next pause gives it. O(C x (D + R)). */
@@ -1409,7 +1414,7 @@ export function legalCalls(state: RunState, input: RunInput): Result<CallOption[
  * to each teammate, the best corner of a one-timer for each, his own best shot, and a give-and-go off each when he has a
  * line himself. `play` says where everybody gets to; `give` the same for a give-and-go, which leaves more time to skate.
  * `before`: the steps already drawn, all ending in a pass; the options are then the whole play, first step to last, and
- * `state` is what the last of them starts from. `keep` is null with no lines: he would be doing nothing.
+ * `state` is what the last of them starts from, its log the step before it with everything going right. `keep` is null with no lines: he would be doing nothing.
  * Errors when the lines cannot be skated or play stops before this step. O(steps x evaluate + S x (D + R)).
  */
 export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[], before: readonly Step[] = []):

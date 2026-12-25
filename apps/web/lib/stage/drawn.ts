@@ -7,12 +7,12 @@ import { MOVE } from "@powerplay/engine/constants.ts";
 import type { PpSpot } from "@powerplay/engine/formation.ts";
 import { dist, type Vec2 } from "@powerplay/engine/likelihood.ts";
 import { roundNet } from "@powerplay/engine/path.ts";
-import type { MoveLine, Then } from "@powerplay/engine/sim-types.ts";
+import type { MoveLine, Step, Then } from "@powerplay/engine/sim-types.ts";
 import type { Played } from "@powerplay/engine/tempo.ts";
 import { cornerAt } from "./corners.ts";
 import { manFeet } from "./layout.ts";
 import type { DrawnPlay } from "./scene.ts";
-import { strokesThrough } from "./strokes.ts";
+import { strokesThrough, type CallStroke } from "./strokes.ts";
 
 /** Total length of a way (ft). O(P). */
 export const wayLength = (way: readonly Vec2[]): number => way.slice(1).reduce((sum, p, i) => sum + dist(way[i] ?? p, p), 0);
@@ -53,6 +53,34 @@ export function waysOf(men: ReadonlyMap<number, Vec2>, before: readonly PpSpot[]
     out.set(x.id, [...(x.id === carrierId ? way : cutWay(way, play.seconds * MOVE.FREE_SPEED_FPS)).slice(0, -1), end]);
   }
   return out;
+}
+
+/**
+ * Every line of a play, step after step: what each man skates, then what the man with the puck (`id` at first) does with
+ * it. `men` is where they stand before the first step. O(steps x (men + corners)).
+ */
+export function playStrokes(steps: readonly Step[], id: number, men: ReadonlyMap<number, Vec2>): CallStroke[] {
+  const ends = new Map(men);
+  return steps.flatMap(({ lines: drawn, then }) => {
+    const start = ends.get(id);
+    const lines = drawn.flatMap((l) => {
+      const from = ends.get(l.id), way = l.path.map(([x, y]) => ({ x, y })), end = way[way.length - 1];
+      if (from === undefined || end === undefined) return [];
+      ends.set(l.id, end);
+      return strokesThrough([from, ...way], { ends: true });
+    });
+    const from = ends.get(id);
+    if (then === undefined || start === undefined || from === undefined) return lines;
+    const net = (at: Vec2, corner: string): CallStroke => ({ from: at, to: { x: GOAL.x, y: cornerAt(corner).y }, shot: true });
+    const pass = (a: Vec2, b: Vec2, toMan = false): CallStroke[] => strokesThrough([a, ...roundNet(a, b), b], { ends: true, ...(toMan ? { toMan } : {}) });
+    if (then.type === "shoot") return [...lines, net(from, then.corner)];
+    const to = ends.get(then.to);
+    if (to === undefined) return lines;
+    if (then.type === "give_and_go") return [...lines, ...pass(start, to), ...pass(to, from), net(from, then.corner)];
+    if (then.type === "one_timer") return [...lines, ...pass(from, to), net(to, then.corner)];
+    id = then.to;
+    return [...lines, ...pass(from, to, true)];
+  });
 }
 
 /** The play as it is painted on the ice. */

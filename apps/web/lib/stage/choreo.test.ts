@@ -40,7 +40,7 @@ function* beats(): Generator<Beat> {
         const o = legal.value[Math.floor(pick() * legal.value.length)];
         assert.ok(o);
         // Every third touch is a play somebody drew.
-        const call = (n % 3 === 1 ? drawnPlay(s, input, pick) : null) ?? o.call;
+        const call = (n % 3 === 1 ? drawnPlay(s, input, pick, true) : null) ?? o.call;
         const r = applyCall(s, input, call, s.callCount);
         assert.ok(r.ok, r.ok ? "" : r.error);
         yield { taker: call.type === "faceoff" ? call.takerId : undefined, prev: s, next: r.value, from: s.log.length, label: `${name} seed ${seed} call ${n} ${JSON.stringify(call)}`, kill: killStyleOf(input), call };

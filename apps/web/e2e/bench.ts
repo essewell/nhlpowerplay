@@ -90,6 +90,12 @@ export const byDock: MakeCall = async (page, n) => {
 };
 export const onTheIce: MakeCall = async (page, n) => {
   await chooseMode(page, n, (m) => mode(page, m).tap());
+  // The draw board has nothing to hit until something is drawn: a tap on open ice sends the man with the puck there.
+  if (await isDecision(page) && await mode(page, "skate").getAttribute("aria-pressed") === "true") {
+    const [carrier] = await menOnPage(page);
+    if (carrier === undefined) throw new Error("nobody has the puck");
+    await drawByThumb(page, carrier, await inside(page, carrier, 0.3));
+  }
   await page.locator("[data-tag]").first().tap();
 };
 const MODE_KEY = { pass: "p", skate: "k", shoot: "s", set_play: "t" } as const;
@@ -156,6 +162,13 @@ export async function inside(page: Page, p: At, share = 0.5): Promise<At> {
   if (box === null) throw new Error("no rink");
   return { x: p.x + (box.x + box.width / 2 - p.x) * share + 6, y: p.y + (box.y + box.height * 0.6 - p.y) * share + 6 };
 }
+/** Go on from the pass at the end of the step on the ice. The table walks through it first; this skips to the end of that. */
+export async function nextStep(page: Page): Promise<void> {
+  const steps = page.getByRole("list", { name: fillCopy("bench.steps.aria") }).getByRole("listitem"), n = await steps.count();
+  await page.locator("[data-next-step]").click();
+  await expect(steps).toHaveCount(n + 1);
+  await expect(async () => { await page.keyboard.press(" "); await expect(drawnKey(page)).toBeEnabled({ timeout: 200 }); }).toPass();
+}
 export const drawnKey = (page: Page): Locator => page.locator('[data-call="drawn"]');
 
 /** Slow the table (not the page) right down, so a play stays on screen until something skips it. Call before goto. */
@@ -185,7 +198,7 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
       for (const m of MODES4) {
         if (seen.includes(m) || !(await mode(p, m).isEnabled())) continue;
         await mode(p, m).click();
-        await expect(p.locator("[data-tag]").first()).toBeVisible();
+        await expect(m === "skate" ? p.getByText(fillCopy("bench.coach")) : p.locator("[data-tag]").first()).toBeVisible();
         await once(m);
         if (m !== "skate") continue;
         for (const man of (await menOnPage(p)).slice(0, 2)) await drawByThumb(p, man, await inside(p, man));
@@ -193,6 +206,9 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
         await once("drawn");
         await dock(p).locator('[data-pick="give_and_go"]').click();
         await once("give and go");
+        await dock(p).locator('[data-pick="pass"]').click();
+        await nextStep(p);
+        await once("second step");
         await p.locator("[data-clear]").click();
       }
     } else await once(await dock(p).getByRole("heading", { level: 2 }).innerText());
@@ -202,7 +218,7 @@ export async function tour(page: Page, check: (screen: string) => Promise<void>)
     await once("playing");
   });
   await once("over");
-  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "drawn", "give and go", "playing", "over"]));
+  expect(seen, "the tour saw the screens every run has").toEqual(expect.arrayContaining(["intro", fillCopy("bench.draw"), ...MODES4, "drawn", "give and go", "second step", "playing", "over"]));
   return seen;
 }
 

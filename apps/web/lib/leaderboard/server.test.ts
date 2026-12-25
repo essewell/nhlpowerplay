@@ -45,7 +45,7 @@ async function played(n: number, salt = 0): Promise<{ run: StoredRun; percentile
   const calls: Call[] = [];
   const end = autoPlay(first.value, input, (options, state) => {
     // Every third touch is a play somebody drew.
-    const c = (calls.length % 3 === 1 ? drawnPlay(state, input, rng) : null) ?? options[Math.floor(rng() * options.length)]!.call;
+    const c = (calls.length % 3 === 1 ? drawnPlay(state, input, rng, true) : null) ?? options[Math.floor(rng() * options.length)]!.call;
     calls.push(c);
     return c;
   }, MAX_CALLS_PER_RUN);

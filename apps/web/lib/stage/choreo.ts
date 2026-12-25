@@ -10,7 +10,7 @@
 import { FACEOFF_DOTS, OZ_SPOTS, type KillStyle, type SpotName } from "@powerplay/engine/constants.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
 import { rimPath, roundNet } from "@powerplay/engine/path.ts";
-import { afterGive, afterPlay, readLines } from "@powerplay/engine/sim.ts";
+import { afterGive, afterPass, afterPlay, readLines } from "@powerplay/engine/sim.ts";
 import type { RunEvent, RunState, Then } from "@powerplay/engine/sim-types.ts";
 import { giveAway, playMove } from "@powerplay/engine/tempo.ts";
 import type { Cue as CueId, PlayOptions as PlayOpts } from "../sound/index.ts";
@@ -87,6 +87,8 @@ const pan = (p: Vec2): PlayOpts => ({ pan: Math.max(-0.8, Math.min(0.8, -p.y / 4
 export interface StillOpts {
   /** Jersey number (or initial) printed on each of your men. */
   numberOf: (id: number) => string;
+  /** His name, printed on the ice under him. Left out: no names. */
+  nameOf?: (id: number) => string;
   gloveRight: boolean;
   kits: Kits;
 }
@@ -239,7 +241,7 @@ class Director {
         const you: SceneMan[] = [...men].flatMap(([id, tr]) => {
           if (T >= (leaving.get(id) ?? Infinity)) return [];
           const m = tr.at(T);
-          return { id, ...m, kit: "you", number: o.numberOf(id), left: bladeLeft(m) } satisfies SceneMan;
+          return { id, ...m, kit: "you", number: o.numberOf(id), left: bladeLeft(m), ...(o.nameOf === undefined ? {} : { name: o.nameOf(id) }) } satisfies SceneMan;
         });
         const them = kill.flatMap((k, i): SceneMan[] => {
           if (T < k.from || T >= k.until) return [];
@@ -266,9 +268,10 @@ class Director {
   }
 }
 
-/** Build the timeline for the events of one call. `events[0]` is the "call" event. */
-export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: StageState, events: readonly RunEvent[], o: ChoreoOpts): Timeline {
-  const call = events[0];
+type Pause = StageState & Pick<RunState, "arrival">;
+/** Build the timeline for the events of one call. `events[0]` is the "call" event; a play of several steps has a "next" for every one after it. */
+export function choreograph(prev: Pause, next: StageState, events: readonly RunEvent[], o: ChoreoOpts): Timeline {
+  let call = events[0];
   const kind = call === undefined ? "" : (str(call, "type") ?? "");
   const taker = call === undefined ? null : num(call, "takerId");
   const start = layoutOf(prev, taker ?? undefined);
@@ -283,8 +286,13 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
   let settled = false;
   let flipped = false;
   const inZone = next.phase.kind === "decision";
-  const corner = call === undefined ? null : str(call, "corner");
-  const option = call === undefined ? "" : (str(call, "option") ?? "");
+  let corner = call === undefined ? null : str(call, "corner");
+  let option = call === undefined ? "" : (str(call, "option") ?? "");
+  /** What the step on the ice starts from, and what the pass at the end of it leads to when another one follows. */
+  let now: Pause = prev, men = start.men;
+  let upNext = nextPause(now, events, 0, o.kill);
+  /** Where everybody is going: the next step's start, or the next pause. */
+  let goal: Layout | null = upNext !== null ? layoutOf(upNext) : inZone ? goalTo : null;
 
   const kick = (id: number, ms: number): void => { d.man(id, t, t + ms * 0.5, { swing: 0.5 }, "out"); d.man(id, t + ms * 0.5, t + ms, { swing: 0 }, "inOut"); };
   const passTo = (to: Vec2, missed: boolean): number => {
@@ -311,7 +319,7 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     }
   };
   /** The kill and goalie chase the puck to their next places while it is still moving: late, never early. */
-  const chase = (ms: number, to: Layout | null = inZone ? goalTo : null): void => {
+  const chase = (ms: number, to: Layout | null = goal): void => {
     if (to === null) return;
     to.kill.forEach((p, i) => d.killer(i, t + MS.REACT, t + ms + 220, { ...p, turn: lookKill(p, to.puck), lean: (p.y - (d.killAt(i, t)?.y ?? p.y)) * -0.012 }, "inOut"));
     d.keeper(t + MS.REACT, t + ms + 260, { y: to.goalie.y, drop: to.goalie.late * 0.35, reach: 0 }, "inOut");
@@ -365,6 +373,15 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     if (e === undefined) continue;
     const hit = e.detail?.["hit"] === true;
     switch (e.kind) {
+      case "next":
+        if (upNext === null) break;
+        call = e; corner = str(e, "corner"); option = str(e, "option") ?? "";
+        now = upNext; men = layoutOf(now).men;
+        upNext = nextPause(now, events, i, o.kill);
+        goal = upNext !== null ? layoutOf(upNext) : inZone ? goalTo : null;
+        // Nothing is settled until the last step is.
+        result = null;
+        break;
       case "draw:faceoff": {
         const dot = prev.phase.kind === "faceoff" ? FACEOFF_DOTS[prev.phase.dot] : FACEOFF_DOTS.centre;
         d.cue(t, "puckDrop", pan(dot));
@@ -382,12 +399,12 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
         if (e.detail?.["give"] === true && toId !== null && d.carrier !== null && call !== undefined) {
           // Everybody goes while the puck is on its way to the man who gives it back.
           const id = d.carrier, lines = readLines(str(call, "lines") ?? "");
-          const play = giveAway(prev.ppSpots, { ...ANYBODY, id, pos: prev.puck }, lines, o.kill, prev.arrival);
+          const play = giveAway(now.ppSpots, { ...ANYBODY, id, pos: now.puck }, lines, o.kill, now.arrival);
           if (!play.ok) break;
-          const ways = waysOf(start.men, prev.ppSpots, play.value, lines, id), wall = ways.get(toId)?.at(-1) ?? d.manAt(toId, t);
-          const between = afterGive(prev as RunState, play.value, id, toId, o.kill);
+          const ways = waysOf(men, now.ppSpots, play.value, lines, id), wall = ways.get(toId)?.at(-1) ?? d.manAt(toId, t);
+          const between = afterGive(now as RunState, play.value, id, toId, o.kill);
           const ms = MS.SKATE_MIN + Math.max(...[...ways.values()].map(wayLength)) * MS.SKATE_PER_FT;
-          d.play = { lines: paintedPlay(start.men, ways, id, thenOf(call)), until: t + ms };
+          d.play = { lines: paintedPlay(men, ways, id, thenOf(call)), until: t + ms };
           skateAll(ways, ms);
           d.cue(t, "skate", pan(d.manAt(id, t)));
           const stop = hit ? bladeAt(wall) : events.slice(i + 1).map(at).find((p) => p !== null) ?? midpoint(d.puckAt(t), wall);
@@ -397,7 +414,7 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
           else { t += passMs * 0.92; d.cue(t, "block", { ...pan(stop), gain: 0.6 }); }
           break;
         }
-        const target = toId === null ? null : (inZone ? goalTo.men.get(toId) : undefined) ?? (toId === null ? null : d.manAt(toId, t));
+        const target = toId === null ? null : goal?.men.get(toId) ?? d.manAt(toId, t);
         if (e.detail?.["rim"] === true && target !== null) {
           // Round the boards and behind the net, and onto his stick if he gets there first.
           const from = d.puckAt(t), stop = hit ? bladeAt(target) : (at(e) ?? target), way = [from, ...rimPath(from, stop), stop];
@@ -454,16 +471,16 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
         const text = call === undefined ? null : str(call, "lines");
         const lines = text === null ? [{ id, path: [[to.x, to.y] as const] }] : readLines(text), then = call === undefined ? null : thenOf(call);
         // Only the odds need to know who he is, and they were drawn already.
-        const play = playMove(prev.ppSpots, { ...ANYBODY, id, pos: prev.puck }, lines, prev.pkPos, o.kill, prev.arrival);
+        const play = playMove(now.ppSpots, { ...ANYBODY, id, pos: now.puck }, lines, now.pkPos, o.kill, now.arrival);
         if (!play.ok) break;
-        const ways = waysOf(start.men, prev.ppSpots, play.value, lines, id), mine = ways.get(id) ?? [from];
+        const ways = waysOf(men, now.ppSpots, play.value, lines, id), mine = ways.get(id) ?? [from];
         const far = Math.max(...[...ways.values()].map(wayLength)), lost = hit ? null : (at(e) ?? from);
         const share = lost === null || wayLength(mine) === 0 ? 1 : nearestAlong(mine, lost) / wayLength(mine);
         const ms = (MS.SKATE_MIN + far * MS.SKATE_PER_FT) * Math.max(0.2, share);
         skateAll(ways, ms, share, id);
-        if (text !== null) d.play = { lines: paintedPlay(start.men, ways, id, then), until: t + ms };
+        if (text !== null) d.play = { lines: paintedPlay(men, ways, id, then), until: t + ms };
         d.cue(t, "skate", pan(from)); d.cue(t + ms * 0.5, "skate", pan(mine[mine.length - 1] ?? from));
-        const after = afterPlay(prev as RunState, play.value, id, o.kill, then?.type === "shoot");
+        const after = afterPlay(now as RunState, play.value, id, o.kill, then?.type === "shoot");
         chase(ms, after.ok ? layoutOf(after.value) : undefined);
         t += ms;
         result ??= then === null || !hit ? t : null;
@@ -691,6 +708,18 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     d.cue(t - 200, "hush");
   }
   return d.timeline(t + 30, replay, Math.min(result ?? t, t));
+}
+
+/** The pause the step that starts at `events[i]` leads to, when there is another step after it. O(S + D). */
+function nextPause(from: Pause, events: readonly RunEvent[], i: number, kill: KillStyle): Pause | null {
+  const call = events[i], then = call === undefined ? null : thenOf(call), id = from.carrier.kind === "pp" ? from.carrier.id : null;
+  if (call === undefined || then?.type !== "pass" || id === null || !events.slice(i + 1).some((e) => e.kind === "next")) return null;
+  const lines = readLines(str(call, "lines") ?? "");
+  const play = lines.length === 0 ? null : playMove(from.ppSpots, { ...ANYBODY, id, pos: from.puck }, lines, from.pkPos, kill, from.arrival);
+  const there = play === null ? from as RunState : play.ok ? afterPlay(from as RunState, play.value, id, kill) : null;
+  const s = there === null ? null : "ok" in there ? (there.ok ? there.value : null) : there;
+  const next = s === null ? null : afterPass(s, then.to, kill);
+  return next?.ok === true ? { ...next.value, phase: { kind: "decision" } } : null;
 }
 
 const ANYBODY = { name: "", playmakingMult: 1, finishingMult: 1, puckControlMult: 1, accuracy: 1, shootsLeft: true } as const;

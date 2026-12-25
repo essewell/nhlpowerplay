@@ -15,6 +15,7 @@ import type { PauseStill, RunSnapshot, ScenarioView } from "../contracts.ts";
 import { DEFAULT_FORMATION } from "../play/formations.ts";
 import { makeView, project, type Camera, type Viewport } from "../stage/camera.ts";
 import { stillScene, type StageState } from "../stage/choreo.ts";
+import { playStrokes } from "../stage/drawn.ts";
 import { kitsFor } from "../stage/kits.ts";
 import { GOALIE_X, spotFeet } from "../stage/layout.ts";
 import { GOAL } from "../stage/net-art.ts";
@@ -160,28 +161,8 @@ export function callStrokes(call: Call, still: PauseStill, scene: Scene): CallSt
     }
     case "skate":
       return [{ from: start, to: spotFeet(call.to), shot: false }];
-    case "move": {
-      const ends = new Map(mine.map((m) => [m.id, { x: m.x, y: m.y }]));
-      const lines = call.lines.flatMap((l) => {
-        const from = manAt(l.id), way = l.path.map(([x, y]) => ({ x, y })), end = way[way.length - 1];
-        if (from === null || end === undefined) return [];
-        ends.set(l.id, end);
-        return strokesThrough([from, ...way], { ends: true });
-      });
-      const from = ends.get(still.carrierId ?? -1) ?? start, { then } = call;
-      if (then?.type === "give_and_go") {
-        const wall = ends.get(then.to);
-        if (wall === undefined) return lines;
-        const pass = (a: Vec2, b: Vec2) => strokesThrough([a, ...roundNet(a, b), b]);
-        return [...lines, ...pass(start, wall), ...pass(wall, from), { from, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }];
-      }
-      if (then === undefined) return lines;
-      if (then.type === "shoot") return [...lines, { from, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }];
-      const to = ends.get(then.to);
-      if (to === undefined) return lines;
-      const feed = strokesThrough([from, ...roundNet(from, to), to], { toMan: then.type === "pass" });
-      return [...lines, ...feed, ...(then.type === "pass" ? [] : [{ from: to, to: { x: GOAL.x, y: CORNER_Y[then.corner] }, shot: true }])];
-    }
+    case "move":
+      return playStrokes([call, ...(call.more ?? [])], still.carrierId ?? -1, new Map(mine.map((m) => [m.id, { x: m.x, y: m.y }])));
     case "shoot":
       return [{ from: start, to: { x: GOAL.x, y: CORNER_Y[call.corner] }, shot: true }];
     case "set_play": {

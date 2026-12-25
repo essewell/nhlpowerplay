@@ -204,6 +204,12 @@
   }
 }
 
+/* Not picked, but there to be pressed. */
+@utility pick-go {
+  background: var(--color-board);
+  color: var(--color-ink);
+}
+
 /* A chance, standing on the ice where the call would go. */
 @utility ice-tag {
   flex: none;

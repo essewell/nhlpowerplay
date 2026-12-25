@@ -11,7 +11,8 @@ import { PAINT, type Ctx } from "./paint.ts";
 import { drawTable } from "./rink-art.ts";
 import { paintCall, type CallStroke } from "./strokes.ts";
 
-export interface SceneMan extends TinMan { id: number }
+/** `name` is printed on the ice under him, so the words in a play find their man. */
+export interface SceneMan extends TinMan { id: number; name?: string }
 /** A shot on its way: `k` 0..1 of the flight, and where it is going. */
 export interface ShotFlight { k: number; to: { x: number; y: number; z: number } }
 export interface Scene {
@@ -40,9 +41,11 @@ export interface Scene {
   ring?: boolean;
   /** A drawn play, painted on the ice under the men. */
   play?: DrawnPlay;
+  /** How to draw one: a line that draws itself out of a man, `k` 0..1 of the way. */
+  coach?: { from: { x: number; y: number }; to: { x: number; y: number }; k: number };
 }
-/** The man with the puck in yellow, everybody else in white, and dashed what he does when he is there. */
-export interface DrawnPlay { puck: readonly CallStroke[]; others: readonly CallStroke[]; then: readonly CallStroke[] }
+/** The man with the puck in yellow, everybody else in white, and dashed what he does when he is there. `past`: the steps before this one, faint. */
+export interface DrawnPlay { puck: readonly CallStroke[]; others: readonly CallStroke[]; then: readonly CallStroke[]; past?: readonly CallStroke[] }
 
 /** Camera stations. `bench` is where the game is played; the others are visited. */
 export const CAMERAS = {
@@ -146,6 +149,9 @@ export function paintAction(ctx: Ctx, view: View, scene: Scene): void {
   items.filter((i) => i.d > 2.5).sort((a, b) => b.d - a.d).forEach((i) => i.f());
   // The men stand on their lines, so while one is being drawn it also shows through them.
   if (scene.play !== undefined && scene.hush > 0.5) { ctx.save(); ctx.globalAlpha = LINES_THROUGH; paintPlay(ctx, view, scene.play); ctx.restore(); }
+  // Over everybody, so a man in front of him never hides who he is. In the shooter's own eyes there is only the net.
+  if (aim < 1) { ctx.save(); ctx.globalAlpha = 1 - aim; for (const m of men) if (m.name !== undefined) paintName(ctx, view, m, m.name); ctx.restore(); }
+  if (scene.coach !== undefined && aim === 0) paintCoach(ctx, view, scene.coach);
   if (flying !== undefined && me !== undefined) paintShot(ctx, view, me, flying);
   if (me !== undefined) paintOwnStick(ctx, vp, me, aim, mine, !mine && (flying === undefined || flying.k > FOLLOW_K));
   if (scene.lamp > 0.05) {
@@ -166,8 +172,40 @@ const inNet = (p: { x: number; y: number; z: number }): boolean => p.x > GOAL.x 
 /** ft. Past this he is behind the net, not in front of it. */
 const NET_DEEP_FT = 2;
 
+/** Names: px a foot of the table is worth, no smaller and no larger than this, and how far under his feet (ft and px). */
+const NAME = { PER_FT: 2.5, MIN: 11, MAX: 15, UNDER_FT: 1.5, UNDER_PX: 9, INK: 0.3 } as const;
+/** The page's own font, whatever the bundler called it. Asked once. */
+let family: string | null = null;
+const pageFont = (): string => (family ??= typeof getComputedStyle === "undefined" || typeof document === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily);
+/** His name in white with the ink keyline everything on the table has. O(1). */
+function paintName(ctx: Ctx, view: View, m: SceneMan, name: string): void {
+  const p = projectSpot(view, m), size = Math.min(NAME.MAX, Math.max(NAME.MIN, p.s * NAME.PER_FT));
+  ctx.font = `800 ${size}px ${pageFont()}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const half = ctx.measureText(name).width / 2 + size * NAME.INK, x = Math.max(half, Math.min(view.vp.w - half, p.x)), y = p.y + p.s * NAME.UNDER_FT + NAME.UNDER_PX;
+  ctx.strokeStyle = PAINT.ink; ctx.lineWidth = size * NAME.INK; ctx.strokeText(name, x, y);
+  ctx.fillStyle = PAINT.board; ctx.fillText(name, x, y);
+}
+
+/** px of the fingertip that shows how it is done, and the share of the time it rests at each end. */
+const TIP = { R: 13, REST: 0.18 } as const;
+/** A fingertip pulls a line out of a man, again and again. O(length / dash). */
+function paintCoach(ctx: Ctx, view: View, c: NonNullable<Scene["coach"]>): void {
+  const w = Math.min(1, Math.max(0, (c.k - TIP.REST) / (1 - 2 * TIP.REST))), at = { x: c.from.x + (c.to.x - c.from.x) * w, y: c.from.y + (c.to.y - c.from.y) * w };
+  if (w > 0) paintCall(ctx, view, [{ from: c.from, to: at, shot: false }], PAINT.kick, false, 0);
+  const p = projectSpot(view, at);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(p.x, p.y, TIP.R, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(251,251,246,0.75)"; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = PAINT.ink; ctx.stroke();
+  ctx.restore();
+}
+
 const LINES_THROUGH = 0.45;
+/** Steps already drawn. */
+const PAST = 0.4;
 function paintPlay(ctx: Ctx, view: View, p: DrawnPlay): void {
+  if (p.past !== undefined && p.past.length > 0) { ctx.save(); ctx.globalAlpha *= PAST; paintCall(ctx, view, p.past, PAINT.board, false, 0); ctx.restore(); }
   paintCall(ctx, view, p.others, PAINT.board, false, 0);
   paintCall(ctx, view, p.then, PAINT.kick, true, 0);
   paintCall(ctx, view, p.puck, PAINT.kick, false, 0);

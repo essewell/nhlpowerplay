@@ -25,7 +25,7 @@ export interface PlayerHooks {
 /** Feel. Tuned by eye. */
 const FEEL = {
   MAX_DPR: 2, MAX_STEP_MS: 50, SHOT_SLOW: 0.62, SHOT_SLOW_MS: 260, REPLAY_RATE: 0.4, REPLAY_TAIL_MS: 260,
-  SHAKE_PX: 9, SHAKE_MS: 420, IDLE_LEAN: 0.012, DRIBBLE_FT: 1.1, DRIBBLE_HZ: 1.5, DRIBBLE_MS: 160, REDUCED_HOLD_MS: 650, FAR_CUE_MS: 400,
+  SHAKE_PX: 9, SHAKE_MS: 420, IDLE_LEAN: 0.012, DRIBBLE_FT: 1.1, DRIBBLE_HZ: 1.5, DRIBBLE_MS: 160, REDUCED_HOLD_MS: 650, LESSON_MS: 1900, FAR_CUE_MS: 400,
 } as const;
 
 interface Run { tl: Timeline; t: number; cue: number; cam: number; told: boolean; replaying: boolean; done: () => void }
@@ -50,6 +50,9 @@ export class StagePlayer {
   private restAt = 0;
   /** The play being drawn over the pause on screen. */
   private drawn: DrawnPlay | null = null;
+  /** Showing how it is done: out of this man, to there. */
+  private lesson: { from: { x: number; y: number }; to: { x: number; y: number } } | null = null;
+  private lessonAt = 0;
   private station: Station = { at: "bench" };
   private from: { cam: Camera; aim: number } | null = null;
   /** Where the last shot is lined up from. */
@@ -108,6 +111,9 @@ export class StagePlayer {
 
   /** Show a play being drawn, or take it off the ice. */
   draw(play: DrawnPlay | null): void { this.drawn = play; }
+
+  /** Show how a line is drawn, over the pause, until it is told to stop. */
+  coach(lesson: { from: { x: number; y: number }; to: { x: number; y: number } } | null): void { this.lesson = lesson; this.lessonAt = this.clock; }
 
   go(station: Station, ms: number): void {
     this.from = ms <= 1 || this.reduced ? null : { cam: this.camera(), aim: this.aim() };
@@ -214,7 +220,8 @@ export class StagePlayer {
       if (this.reduced) return r.replaying ? r.tl.sample(r.t) : r.tl.sample(r.tl.result + 80);
       return this.alive(r.tl.sample(r.t), r.replaying ? 0 : 1 - r.t / FEEL.DRIBBLE_MS);
     }
-    const s = this.scene === null || this.drawn === null ? this.scene : { ...this.scene, play: this.drawn };
+    const l = this.lesson, k = this.reduced ? 1 : ((this.clock - this.lessonAt) % FEEL.LESSON_MS) / FEEL.LESSON_MS;
+    const s = this.scene === null ? null : { ...this.scene, ...(this.drawn === null ? {} : { play: this.drawn }), ...(l === null ? {} : { coach: { ...l, k } }) };
     if (s === null || this.reduced) return s;
     return { ...this.alive(s, (this.clock - this.restAt) / FEEL.DRIBBLE_MS), ring: this.carrierId !== null };
   }
