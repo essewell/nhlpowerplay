@@ -2,7 +2,7 @@
  * The table: ice, painted markings, boards, printed crowd. Drawn in perspective from world geometry, so the
  * camera can go anywhere. Pure drawing, O(markings) per call; Stage caches the result while the camera is still.
  */
-import { project, type View } from "./camera.ts";
+import { depthOf, project, type View } from "./camera.ts";
 import { PAINT, type Ctx } from "./paint.ts";
 
 export const RINK = { endX: 100, halfW: 42.5, cornerR: 28, nearX: -34, blueX: 25, goalX: 89, boardH: 4.6 } as const;
@@ -144,9 +144,13 @@ function drawIce(ctx: Ctx, v: View): void {
   ctx.restore();
 }
 
+/** ft in front of the lens. Boards nearer than this are far out to the side of any picture taken on the ice. */
+const BOARDS_CLEAR_FT = 8;
+
 /** Boards as three stacked strips (kickplate, dasher, cap), lit by which way each panel faces. */
 function drawBoards(ctx: Ctx, v: View): void {
-  const line = boardLine();
+  // Boards beside and behind the lens would be flung across the picture.
+  const line = boardLine().filter(([x, y]) => depthOf(v, x, y) > BOARDS_CLEAR_FT);
   const strips: readonly [number, number, string, string][] = [
     [0, 1.1, PAINT.kick, PAINT.kickDeep],
     [1.1, RINK.boardH, PAINT.board, PAINT.boardShade],

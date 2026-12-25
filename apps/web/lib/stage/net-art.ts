@@ -75,6 +75,9 @@ export function drawLamp(ctx: Ctx, v: View, on: number): void {
   ctx.beginPath(); ctx.ellipse(p.x - r * 0.38, p.y - r * 0.45, r * 0.2, r * 0.3, 0.5, 0, Math.PI * 2); ctx.fill();
 }
 
+/** px. Oversized from the bench so it reads on a phone; nearer its own size up close, where it would fill the net. O(1). */
+export const puckRadius = (s: number): number => Math.max(3, s * (0.8 + 0.45 * Math.min(1, Math.max(0, (20 - s) / 12))));
+
 /** Puck with its streak; trail points oldest first. */
 export function drawPuck(ctx: Ctx, v: View, x: number, y: number, z: number, trail: readonly P3[] = []): void {
   if (trail.length > 1) {
@@ -90,12 +93,17 @@ export function drawPuck(ctx: Ctx, v: View, x: number, y: number, z: number, tra
   const g = project(v, x, y, 0);
   const p = project(v, x, y, z + 0.25);
   const q = project(v, x + 4, y, 0);
-  const rx = Math.max(3, p.s * 1.25), sq = Math.min(0.9, Math.max(0.3, Math.abs(g.y - q.y) / (4 * g.s)));
+  const rx = puckRadius(p.s), sq = Math.min(0.9, Math.max(0.3, Math.abs(g.y - q.y) / (4 * g.s)));
   ctx.fillStyle = `rgba(22,52,104,${0.35 / (1 + z)})`;
   ctx.beginPath(); ctx.ellipse(g.x, g.y + 1, rx * 1.15, rx * sq * 1.15, 0, 0, Math.PI * 2); ctx.fill();
-  const th = rx * 0.5;
+  paintDisc(ctx, p.x, p.y, rx, sq);
+}
+
+/** The puck itself, `r` px wide each way and seen from above by `sq`. */
+export function paintDisc(ctx: Ctx, x: number, y: number, r: number, sq: number): void {
+  const th = r * 0.5;
   ctx.fillStyle = "#05070F";
-  ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, rx * sq, 0, 0, Math.PI); ctx.ellipse(p.x, p.y - th, rx, rx * sq, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y, r, r * sq, 0, 0, Math.PI); ctx.ellipse(x, y - th, r, r * sq, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
   ctx.fillStyle = "#2A3146";
-  ctx.beginPath(); ctx.ellipse(p.x, p.y - th, rx, rx * sq, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - th, r, r * sq, 0, 0, Math.PI * 2); ctx.fill();
 }

@@ -32,6 +32,13 @@ const SHOOTER_MAX_ANGLE = 0.72;
 /** In tight, a step sideways would swing the camera round the post: aim as if from this far out. */
 const SHOOTER_MIN_OUT_FT = 16;
 const MOUTH_SHARE = 0.56;
+const shooterAngle = (on: Vec2): number =>
+  Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(-on.y, Math.max(SHOOTER_MIN_OUT_FT, GOAL.x - on.x))));
+/** Where the eye is on the ice when a shot from `on` is watched from behind it. The same on every frame shape. O(1). */
+export function shooterEye(on: Vec2): Vec2 {
+  const a = shooterAngle(on);
+  return { x: GOAL.x - Math.cos(a) * SHOOTER_DIST_FT, y: -Math.sin(a) * SHOOTER_DIST_FT };
+}
 
 export function cameraFor(s: Station, vp: Viewport): Camera {
   const wide = vp.w / Math.max(1, vp.h) >= WIDE;
@@ -54,10 +61,8 @@ export function cameraFor(s: Station, vp: Viewport): Camera {
       return wide ? fit({ pos: { x: -92, y: 0, z: 78 }, look: { x: 24, y: 0, z: 0 }, fov: 30 }, vp, 4, 47)
         : fit({ pos: { x: -84, y: 0, z: 100 }, look: { x: 25, y: 0, z: 0 }, fov: 30 }, vp, 4, 44);
     case "shooter": {
-      const dx = GOAL.x - s.on.x, dy = -s.on.y;
-      const angle = Math.max(-SHOOTER_MAX_ANGLE, Math.min(SHOOTER_MAX_ANGLE, Math.atan2(dy, Math.max(SHOOTER_MIN_OUT_FT, dx))));
-      const dist = SHOOTER_DIST_FT;
-      const pos = { x: GOAL.x - Math.cos(angle) * dist, y: -Math.sin(angle) * dist, z: 8.5 };
+      const angle = shooterAngle(s.on), dist = SHOOTER_DIST_FT;
+      const pos = { ...shooterEye(s.on), z: 8.5 };
       const mouth = (vp.w * MOUTH_SHARE) / (2 * GOAL.halfW * Math.cos(angle * 0.8));
       const tall = (vp.h * 0.43) / GOAL.h;
       const fov = (2 * Math.atan(vp.h / 2 / (Math.min(mouth, tall) * dist)) * 180) / Math.PI;

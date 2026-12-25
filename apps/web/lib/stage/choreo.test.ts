@@ -12,8 +12,10 @@ import type { Call, RunState } from "@powerplay/engine/sim-types.ts";
 import { killStyleOf } from "@powerplay/engine/tempo.ts";
 import { drawnPlay } from "../testing/pauses.ts";
 import { choreograph, stillScene, type StillOpts } from "./choreo.ts";
+import { partAt } from "./figure-art.ts";
 import { PLAIN } from "./kits.ts";
-import { cameraFor } from "./stations.ts";
+import { GOAL } from "./net-art.ts";
+import { cameraFor, shooterEye } from "./stations.ts";
 
 const OPTS: StillOpts = { numberOf: String, gloveRight: true, kits: PLAIN };
 const STEP_MS = 8;
@@ -109,4 +111,47 @@ test("cameraFor: the whole width of the zone fits on every frame shape; the shoo
       }
     }
   }
+});
+
+test("a shot is in the picture from his stick to the end: in the net on a goal, on the goalie on a save, by the post on a miss", () => {
+  const seen = { goal: 0, save: 0, miss: 0 };
+  for (const b of beats()) {
+    const log = b.next.log.slice(b.from), end = log.find((e) => e.kind === "save" || e.kind === "miss" || (e.kind === "goal" && e.detail?.["side"] !== "pk"))?.kind;
+    if (end !== "goal" && end !== "save" && end !== "miss") continue;
+    seen[end]++;
+    const tl = choreograph(b.prev, b.next, log, { ...OPTS, kill: b.kill });
+    const moments = Array.from({ length: Math.ceil(tl.duration / STEP_MS) }, (_, i) => ({ t: i * STEP_MS, s: tl.sample(i * STEP_MS) }));
+    const flight = moments.filter((m) => m.s.puck?.shot !== undefined), first = flight[0], last = flight.at(-1);
+    assert.ok(first && last && flight.length > 20 && last.t <= tl.result, `${b.label}: no flight up to the outcome`);
+    // A shorthanded chance off a save is a later outcome of the same call.
+    const there = last.t + STEP_MS;
+    // The camera is down behind him before he lets go, and stays until the outcome has been seen.
+    const dive = tl.camera.find((c) => c.to.at === "shooter"), back = tl.camera.find((c) => c.t > (dive?.t ?? 0) && c.to.at !== "shooter");
+    assert.ok(dive && dive.t + dive.ms <= first.t + STEP_MS && (back?.t ?? Infinity) > there, `${b.label}: the camera misses it`);
+    const after = moments.filter((m) => m.t >= there && m.t < (back?.t ?? tl.duration)), g = tl.sample(there).goalie;
+    assert.ok(after.length > 5 && after.every((m) => m.s.puck !== null), `${b.label}: the puck is gone after ${end}`);
+    const p = tl.sample(there).puck;
+    assert.ok(p !== null);
+    if (end === "goal") {
+      assert.ok(after.slice(2).every(({ s }) => s.puck !== null && s.puck.x > GOAL.x && Math.abs(s.puck.y) < GOAL.halfW && s.puck.z < GOAL.h), `${b.label}: it does not stay in the net`);
+      assert.ok(dive.to.at === "shooter");
+      const eye = shooterEye(dive.to.on);
+      const at = eye.y + ((p.y - eye.y) * (g.x - eye.x)) / (GOAL.x - eye.x);
+      assert.ok(Math.abs(at - g.y) > 3, `${b.label}: the goalie stands in front of it (${at.toFixed(1)}, ${g.y.toFixed(1)})`);
+    } else if (end === "save") assert.ok(p.x < g.x && g.x - p.x < 3.5 && Math.abs(p.y - g.y) < 6, `${b.label}: it does not end on the goalie`);
+    else assert.ok(Math.abs(p.y) > GOAL.halfW + 2, `${b.label}: a miss looks like a goal`);
+  }
+  assert.ok(seen.goal > 3 && seen.save > 20 && seen.miss > 20, JSON.stringify(seen));
+});
+
+test("partAt: every part of the goalie is where the puck can meet it, on the side it belongs", () => {
+  for (const gloveRight of [true, false]) for (const drop of [0, 1]) for (const reach of [-1, 0, 1]) {
+    const g = { x: 85, y: 1, turn: 0, gloveRight, reach, drop };
+    const glove = partAt(g, "glove"), blocker = partAt(g, "blocker"), right = partAt(g, "pad", 1), left = partAt(g, "pad", -1), gap = partAt(g, "gap");
+    assert.ok((glove.y < g.y) === gloveRight && (blocker.y > g.y) === gloveRight, "the viewer's right is -y");
+    assert.ok(right.y < gap.y && gap.y < left.y && Math.max(right.z, left.z) < Math.min(glove.z, blocker.z));
+    for (const p of [glove, blocker, right, left, gap]) assert.ok(p.z >= 0 && p.z < 10.5 && Math.abs(p.y - g.y) < 7);
+  }
+  const turned = partAt({ x: 85, y: 0, turn: Math.PI / 2, gloveRight: true }, "glove");
+  assert.ok(Math.abs(turned.y) < 0.01 && turned.x > 87, "a turned goalie swings it round his peg");
 });

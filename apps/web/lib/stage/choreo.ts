@@ -16,12 +16,12 @@ import { giveAway, playMove } from "@powerplay/engine/tempo.ts";
 import type { Cue as CueId, PlayOptions as PlayOpts } from "../sound/index.ts";
 import { cornerAt } from "./corners.ts";
 import { cutWay, nearestAlong, paintedPlay, wayLength, waysOf } from "./drawn.ts";
-import type { TinMan } from "./figure-art.ts";
+import { partAt, type SavePart, type TinGoalie, type TinMan } from "./figure-art.ts";
 import type { Kits } from "./kits.ts";
 import { bladeAt, bladeLeft, GOALIE_X, layoutOf, spotFeet, type Layout } from "./layout.ts";
 import { GOAL } from "./net-art.ts";
-import type { DrawnPlay, Scene, SceneMan } from "./scene.ts";
-import type { Station } from "./stations.ts";
+import type { DrawnPlay, Scene, SceneMan, ShotFlight } from "./scene.ts";
+import { shooterEye, type Station } from "./stations.ts";
 import { Track, type Ease } from "./track.ts";
 
 export type StageState = Pick<RunState, "phase" | "ppSpots" | "pkPos" | "carrier" | "puck" | "goalie">;
@@ -47,8 +47,8 @@ type LightKey = "lamp" | "house" | "cheer" | "bulge" | "by" | "bz" | "hush";
 /** Screen milliseconds. Tuned by eye on the running game. */
 const MS = {
   PASS_MIN: 230, PASS_PER_FT: 6.2, RIM_MIN: 420, RIM_PER_FT: 5.6, SKATE_MIN: 340, SKATE_PER_FT: 15, SETTLE: 460, SETTLE_PER_FT: 8.5, REACT: 90,
-  LOOSE: 520, PK_HOLD: 300, CLEAR: 780, REGROUP: 900, ENTRY: 900, DRAW: 260, DIVE: 380, HOLD: 420,
-  GOAL_PARTY: 2100, AGAINST: 1500, BUZZER: 900, SHOT_PER_FT: 4.4, SHOT_MIN: 250,
+  LOOSE: 440, PK_HOLD: 200, CLEAR: 700, REGROUP: 800, ENTRY: 900, DRAW: 260, DIVE: 320, HOLD: 420,
+  IN_NET: 380, GOAL_PARTY: 1900, AGAINST: 1500, BUZZER: 900, SHOT_PER_FT: 4.4, SHOT_MIN: 250,
 } as const;
 const WINDUP: Record<string, number> = { wrist: 240, snap: 170, slap: 480, one_timer: 210, backhand: 250, tip: 110, wrap_around: 420 };
 const SHOT_CUE: Record<string, CueId> = {
@@ -58,9 +58,15 @@ const SHOT_CUE: Record<string, CueId> = {
 const TURN_MAX = 0.42;
 /** Closer than this he has the puck, or is on the man who does: he looks up ice, not down at his feet. */
 const AT_FEET_FT = 9;
+/** ft. A loose puck draws men from this far, this much nearer, and no nearer than a stick. */
+const CLOSE_IN = { FROM_FT: 45, FT: 5, STOP_FT: 9 } as const;
 const DOWN_ICE: Vec2 = { x: -70, y: 0 };
 const BENCH_DOOR: Vec2 = { x: -26, y: 40 };
 const PARTY_SPINS = 2;
+/** ft. How far off the shot a beaten goalie is, how far out of his net that may take him, and how far a miss goes by the post. */
+const BEATEN_FT = 6.5, BEATEN_MAX_Y = 5, MISS_FT = 3.4;
+/** Where a shot at `y` on the goal line, watched from behind it, passes the goalie. O(1). */
+const atGoalie = (from: Vec2, y: number): number => { const e = shooterEye(from); return e.y + ((y - e.y) * (GOALIE_X - e.x)) / (GOAL.x - e.x); };
 /** Share of the cut that is skated when the puck comes back in a give-and-go: it meets him in stride. */
 const GIVE_BACK = 0.8;
 
@@ -107,6 +113,8 @@ class Director {
   private readonly spot: Track<"x" | "y">;
   /** A drawn play stays on the ice until everybody is where it sent him. */
   play: { lines: DrawnPlay; until: number } | null = null;
+  /** The shot, while it is on its way. */
+  flight: { t0: number; t1: number; to: ShotFlight["to"] } | null = null;
   readonly camera: CameraMove[] = [];
   readonly cues: TimedCue[] = [];
   private readonly o: StillOpts;
@@ -145,6 +153,20 @@ class Director {
   keeper(t0: number, t1: number, to: Partial<Record<GoalieKey, number>>, e: Ease = "out"): void { this.goalie.move(t0, t1, to, e); }
   lights(t0: number, t1: number, to: Partial<Record<LightKey, number>>, e: Ease = "out"): void { this.light.move(t0, t1, to, e); }
   spotTo(t0: number, t1: number, p: Vec2): void { this.spot.move(t0, t1, p, "inOut"); }
+  /** The puck off his stick and in at a point `to`. */
+  shotTo(t0: number, t1: number, to: ShotFlight["to"]): void { this.puckTo(t0, t1, to); this.flight = { t0, t1, to }; }
+  /**
+   * The keeper gets a part of himself in the way of `net`, late but there: his pose, and where it meets the puck.
+   * He is posed first and then moved across, so the puck always ends on the part that stops it. `y`: where it gets to him.
+   */
+  stop(net: { y: number; z: number }, y: number, from: Vec2): { pose: Record<GoalieKey, number>; at: ShotFlight["to"]; part: SavePart } {
+    const side = Math.sign(net.y), low = net.z < 2, gloveSide = (net.y < 0) === this.o.gloveRight;
+    const part: SavePart = side === 0 ? "gap" : low ? "pad" : gloveSide ? "glove" : "blocker";
+    const pose = { x: GOALIE_X, y: 0, turn: this.goalieTurn(y, from), reach: -side * 0.4, drop: low ? 1 : 0.25, high: 0 };
+    const goalie: TinGoalie = { ...pose, gloveRight: this.o.gloveRight }, on = partAt(goalie, part, side > 0 ? -1 : 1);
+    pose.y = y - on.y;
+    return { pose, at: { x: Math.min(on.x, GOALIE_X) - 1.2, y, z: on.z }, part };
+  }
   cue(t: number, cue: CueId, opts?: PlayOpts): void { this.cues.push(opts === undefined ? { t, cue } : { t, cue, opts }); }
   cam(t: number, ms: number, to: Station): void { this.camera.push({ t, ms, to }); }
   /** One thing along a way at a steady speed over `ms`. O(P). */
@@ -208,7 +230,7 @@ class Director {
   }
 
   timeline(duration: number, replay: Timeline["replay"], result = duration): Timeline {
-    const { men, leaving, kill, goalie, puck, light, spot, o, play } = this;
+    const { men, leaving, kill, goalie, puck, light, spot, o, play, flight } = this;
     return {
       duration, result, replay, camera: this.camera, cues: this.cues,
       sample: (t) => {
@@ -231,7 +253,10 @@ class Director {
         return {
           kits: o.kits, men: [...them, ...you],
           goalie: { x: g.x, y: g.y, turn: g.turn, gloveRight: o.gloveRight, reach: g.reach, drop: g.drop, high: g.high },
-          puck: p.on < 0.5 ? null : moving ? { x: p.x, y: p.y, z: p.z, trail } : { x: p.x, y: p.y, z: p.z },
+          puck: p.on < 0.5 ? null : {
+            x: p.x, y: p.y, z: p.z, ...(moving ? { trail } : {}),
+            ...(flight !== null && T >= flight.t0 && T < flight.t1 ? { shot: { k: (T - flight.t0) / (flight.t1 - flight.t0), to: flight.to } } : {}),
+          },
           lamp: l.lamp, house: l.house, cheer: l.cheer, cheerPhase: T / 1000,
           bulge: { amount: l.bulge, y: l.by, z: l.bz }, hush: l.hush, spot: { x: sp.x, y: sp.y },
           ...(play !== null && T < play.until ? { play: play.lines } : {}),
@@ -291,11 +316,16 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     to.kill.forEach((p, i) => d.killer(i, t + MS.REACT, t + ms + 220, { ...p, turn: lookKill(p, to.puck), lean: (p.y - (d.killAt(i, t)?.y ?? p.y)) * -0.012 }, "inOut"));
     d.keeper(t + MS.REACT, t + ms + 260, { y: to.goalie.y, drop: to.goalie.late * 0.35, reach: 0 }, "inOut");
   };
+  /** When the camera is down behind the shooter. One move: a second one on top of it would jerk. */
+  let inPlace: number | null = null;
+  const dive = (from: number, on: Vec2): void => { d.cam(from, MS.DIVE, { at: "shooter", on }); inPlace = from + MS.DIVE; };
   const shoot = (id: number, opt: string, net: { y: number; z: number }): void => {
     const p = d.manAt(id, t);
-    d.cam(t, o.aiming === true ? 1 : MS.DIVE, { at: "shooter", on: p });
-    if (o.aiming !== true && kind === "set_play") t += 60;
+    if (o.aiming === true) d.cam(t, 1, { at: "shooter", on: p });
+    else if (inPlace === null) dive(t, p);
     const w = WINDUP[opt] ?? WINDUP["wrist"] ?? 240;
+    // He lets go once it can be seen from where the camera is going.
+    t = Math.max(t, (inPlace ?? t) - w);
     d.man(id, t, t + w, { turn: 0 }, "out");
     d.swing(id, t, w);
     d.cue(t + w + 40, SHOT_CUE[opt] ?? "shotWrist", pan(p));
@@ -310,6 +340,13 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     if (theirs >= 0) { d.killer(theirs, t, t + 260, { x: p.x + 3.4, y: p.y - 3.2, turn: 0.3 }); d.killer(theirs, t + 260, t + MS.LOOSE, { lean: -0.14 }); }
     d.puckTo(t + 200, t + 330, { x: p.x + 1.4, y: p.y + 1.6 }, "out");
     d.puckTo(t + 340, t + MS.LOOSE, { x: p.x - 0.8, y: p.y - 1.4 }, "out");
+    // Nobody stands and watches: everyone near enough to matter closes in on it.
+    const close = (from: Vec2 | null, step: (to: Vec2) => void): void => {
+      const far = from === null ? 0 : dist(from, p);
+      if (from !== null && far < CLOSE_IN.FROM_FT && far > CLOSE_IN.STOP_FT) { const k = Math.min(CLOSE_IN.FT, far - CLOSE_IN.STOP_FT) / far; step({ x: from.x + (p.x - from.x) * k, y: from.y + (p.y - from.y) * k }); }
+    };
+    for (const id of d.allMen()) if (id !== mine) close(d.manAt(id, t), (to) => d.man(id, t + MS.REACT, t + MS.LOOSE, { ...to, turn: lookYou(to, p) }, "inOut"));
+    for (let i = 0; i < d.killCount(); i++) if (i !== theirs) close(d.killAt(i, t), (to) => d.killer(i, t + MS.REACT, t + MS.LOOSE, { ...to, turn: lookKill(to, p) }, "inOut"));
     d.cue(t + 240, "skate", pan(p));
     d.cue(t + 330, "boards", { ...pan(p), gain: 0.35 });
     t += MS.LOOSE;
@@ -383,7 +420,8 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
             d.man(toId, t, t + ms, { ...at2, turn: lookYou(at2, { x: GOAL.x, y: 0 }) }, "inOut");
             d.man(toId, t + ms * 0.4, t + ms, { swing: -1 }, "out");
             d.keeper(t + MS.REACT, t + ms + 260, { y: at2.y * 0.05 }, "inOut");
-            d.cam(t + ms * 0.45, MS.DIVE, { at: "shooter", on: at2 });
+            // The pass is watched home from the bench; the dive starts as it lands.
+            dive(t + ms - 80, at2);
             t += ms - 40;
             d.carrier = toId;
             shoot(toId, option, cornerAt(corner ?? ""));
@@ -454,38 +492,50 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
       case "save": {
         const s = shot as { net: { y: number; z: number } } | null;
         const net = s?.net ?? { y: 0, z: 1 };
-        const at3 = { x: GOALIE_X - 1.2, y: net.y * 0.86 };
-        const ms = flight(at3);
-        d.puckTo(t, t + ms, { ...at3, z: net.z * 0.9 });
-        d.keeper(t + ms * 0.3, t + ms, { y: net.y * 0.62, reach: -Math.sign(net.y), drop: net.z < 2 ? 1 : 0.25, high: net.z > 2 ? 1 : 0 }, "inOut");
+        const { pose, at: at3, part } = d.stop(net, atGoalie(d.puckAt(t), net.y), d.puckAt(t)), ms = flight(at3);
+        d.shotTo(t, t + ms, at3);
+        d.keeper(t + ms * 0.3, t + ms, pose, "inOut");
         t += ms;
         result = t;
-        const gloveSide = (net.y < 0) === o.gloveRight && net.y !== 0;
-        d.cue(t, gloveSide ? "glove" : "save", pan(at3));
+        d.cue(t, part === "glove" ? "glove" : "save", pan(at3));
         d.cue(t + 40, "ohh");
         const nextKind = events[i + 1];
         const frozen = nextKind?.kind === "draw:freeze" && nextKind.detail?.["hit"] === true;
-        if (frozen) { d.puckTo(t, t + 60, { on: 0 }); d.cue(t + 360, "whistle"); t += MS.HOLD + 320; }
-        else { d.puckTo(t, t + 300, { x: 80, y: net.y * 1.6 + (net.y >= 0 ? 4 : -4), z: 0 }, "out"); t += 330; }
-        backToBench(t - 40);
+        if (frozen) {
+          // In the glove it stays there, held up for everyone to see. Off anything else he smothers it where it drops.
+          if (part !== "glove") {
+            d.puckTo(t, t + 170, { x: GOALIE_X - 2.6, z: 0 }, "in");
+            d.keeper(t + 90, t + 300, { drop: 1, reach: pose.reach * 0.4 }, "inOut");
+          }
+          d.cue(t + 320, "whistle");
+          t += MS.HOLD + 180;
+          backToBench(t - 40);
+        } else {
+          // Out it comes: the camera is already on its way back to see where to.
+          backToBench(t + 60);
+          d.puckTo(t, t + 360, { x: 81, y: net.y * 1.3 + (net.y >= 0 ? 6 : -6), z: 0 }, "out");
+          t += 360;
+        }
         break;
       }
       case "miss": {
         const s = shot as { net: { y: number; z: number } } | null;
         const net = s?.net ?? { y: 3, z: 5 };
         const side = net.y === 0 ? 1 : Math.sign(net.y);
-        const wide = net.z > 2 ? { y: net.y * 1.05, z: GOAL.h + 2.6 } : { y: side * (GOAL.halfW + 2.4), z: 1.2 };
+        // Past the post with ice in between, whatever he was aiming at, so nobody takes it for a goal.
+        const wide = { y: side * (GOAL.halfW + MISS_FT), z: net.z > 2 ? net.z : 1.2 };
         const ms = flight({ x: GOAL.x, y: wide.y });
-        d.keeper(t + ms * 0.3, t + ms, { y: net.y * 0.45, reach: -side * 0.7, drop: net.z < 2 ? 0.9 : 0.2, high: net.z > 2 ? 1 : 0 }, "inOut");
-        d.puckTo(t, t + ms, { x: GOAL.x, ...wide });
-        d.puckTo(t + ms, t + ms + 110, { x: 99, y: wide.y * 1.15, z: wide.z });
+        d.keeper(t + ms * 0.3, t + ms, { y: 0, reach: -side * 0.15, drop: net.z < 2 ? 0.7 : 0.2, high: 0 }, "inOut");
+        d.shotTo(t, t + ms, { x: GOAL.x, ...wide });
+        d.puckTo(t + ms, t + ms + 90, { x: 99, y: wide.y * 1.15, z: wide.z });
         t += ms;
         result = t;
-        d.cue(t + 100, "miss", pan({ x: 99, y: wide.y }));
-        d.cue(t + 120, "boards", pan({ x: 99, y: wide.y }));
-        d.puckTo(t + 110, t + 520, { x: 92, y: side * 20, z: 0 }, "out");
-        t += 560;
-        backToBench(t - 60);
+        d.cue(t + 80, "miss", pan({ x: 99, y: wide.y }));
+        d.cue(t + 100, "boards", pan({ x: 99, y: wide.y }));
+        backToBench(t + 120);
+        // Off the boards and round, where the race for it is.
+        d.puckTo(t + 90, t + 480, { x: 92, y: side * 20, z: 0 }, "out");
+        t += 480;
         break;
       }
       case "draw:rebound": case "draw:miss_recover": case "draw:blocked_recover": case "draw:loose": {
@@ -575,19 +625,23 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
         const s = shot as { id: number; release: number; net: { y: number; z: number } } | null;
         const net = s?.net ?? { y: 3, z: 4 };
         const ms = flight({ x: GOAL.x, y: net.y });
-        d.puckTo(t, t + ms, { x: GOAL.x + 0.6, y: net.y, z: net.z });
-        // He goes the right way, late.
-        d.keeper(t + ms * 0.45, t + ms + 160, { y: net.y * 0.4, reach: -Math.sign(net.y) * 0.8, drop: net.z < 2 ? 0.8 : 0.35, high: net.z > 2 ? 0.7 : 0 }, "inOut");
+        d.shotTo(t, t + ms, { x: GOAL.x + 0.1, y: net.y, z: net.z });
+        // He is beaten: caught on whichever side of the shot he need not go far for, so the way in is open to see.
+        const by = atGoalie(d.puckAt(t), net.y), away = by > 0 || (by === 0 && prev.goalie.y < 0) ? -1 : 1;
+        d.keeper(t + ms * 0.3, t + ms + 60, { y: Math.max(-BEATEN_MAX_Y, Math.min(BEATEN_MAX_Y, by + away * BEATEN_FT)), reach: -away * 0.35, drop: net.z < 2 ? 0.8 : 0.35, high: 0 }, "inOut");
         const release = s?.release ?? t;
         t += ms;
         result = t;
-        d.puckTo(t, t + 90, { x: GOAL.x + 3.4, y: net.y * 0.94, z: net.z }, "out");
-        d.puckTo(t + 90, t + 420, { x: GOAL.x + 2, z: 0 }, "in");
+        // Into the twine, down to the ice, and there it stays for all to see.
+        d.puckTo(t, t + 80, { x: GOAL.x + 3.4, y: net.y * 0.92, z: net.z }, "out");
+        d.puckTo(t + 80, t + 300, { x: GOAL.x + 2, y: net.y * 0.55, z: 0 }, "in");
+        d.puckTo(t + 300, t + 370, { z: 0.7 }, "out"); d.puckTo(t + 370, t + 440, { z: 0 }, "in");
         d.lights(t, t + 60, { bulge: 1, by: net.y, bz: net.z, lamp: 1 }); d.lights(t + 70, t + 420, { bulge: 0.12, house: 1, cheer: 1.6 });
         d.cue(t, "goalHorn"); d.cue(t, "goalRoar");
-        replay = { from: Math.max(0, release - 260), to: t + 420 };
+        // From where the puck comes into the picture: nobody waits for a wind-up twice.
+        replay = { from: Math.max(0, release - 90, t - 300), to: t + 440 };
         const party = t + 420;
-        d.cam(party + 120, 620, { at: "bench" });
+        d.cam(t + MS.IN_NET + 220, 560, { at: "bench" });
         d.allMen().forEach((id, k) => {
           const base = party + k * 55;
           const m = d.manAt(id, base);
