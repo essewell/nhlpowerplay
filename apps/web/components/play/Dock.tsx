@@ -12,9 +12,9 @@ import { Num } from "./Num.tsx";
 
 /** Letters that fit a quarter of a phone at the usual size. */
 const LONG_LABEL = 9;
-/** ...and at the smaller one. From here a name (Khusnutdinov, Nugent-Hopkins) gets smaller still, then a second line: never an ellipsis. */
-const LONG_NAME = 11;
-const nameFit = (name: string): string => cx("[overflow-wrap:anywhere]", name.length > LONG_NAME && "text-[12px] tracking-tight");
+/** A word longer than this (Khusnutdinov, Nugent-Hopkins) is set smaller, and then gets a second line: never an ellipsis. */
+const LONG_WORD = 11;
+const fit = (text: string, smaller = "text-[12px]"): string => cx("[overflow-wrap:anywhere]", text.split(" ").some((w) => w.length > LONG_WORD) && `${smaller} tracking-tight`);
 const MODE_COPY = { pass: "pause.tab.pass", skate: "pause.tab.skate", shoot: "pause.tab.shoot", set_play: "pause.tab.setplay" } as const;
 
 /** How much of a phone's row a key takes. Beside the rink every key has its own row. */
@@ -23,7 +23,7 @@ const SHARE: Record<Share, string> = {
   own: "lg:col-span-2",
   row: "col-span-6 side:col-span-1",
   half: "col-span-3 side:col-span-1",
-  third: "col-span-2 flex-col items-start justify-center gap-0.5 side:col-span-1 side:flex-row side:items-center side:justify-start side:gap-2",
+  third: "col-span-2 flex-col items-start justify-center gap-0.5 px-2 text-[15px] side:col-span-1 side:flex-row side:items-center side:justify-start side:gap-2 side:px-3 side:text-[16px]",
 };
 /** The net's own shape: two corners up, two down with the five-hole between them. Otherwise two to a row, an odd one first and alone. */
 const shareOf = (i: number, count: number, net: boolean): Share => (net ? (i < 2 ? "half" : "third") : count % 2 === 1 && i === 0 ? "row" : "half");
@@ -53,9 +53,9 @@ function CallKey({ choice, n, coat, hot, disabled, share, onPick, onHot }: {
     >
       <span className={cx("hidden w-4 shrink-0 text-sm font-semibold opacity-60", stacked ? "side:lg:inline" : "lg:inline")} aria-hidden="true">{n}</span>
       <span className={stacked ? "contents side:block side:min-w-0 side:grow" : "min-w-0 grow"}>
-        <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-left leading-[1.1]">{byPlay ? null : num}<span className="min-w-0 font-bold [overflow-wrap:anywhere]">{choice.label}</span></span>
+        <span className="col-span-2 flex min-w-0 items-center gap-1.5 text-left leading-[1.1]">{byPlay ? null : num}<span className={cx("min-w-0 font-bold", fit(choice.label, "text-[14px] side:text-[16px]"))}>{choice.label}</span></span>
         {choice.cut ? <span className="block text-left text-[13px] font-medium leading-tight">{fillCopy("bench.cut")}</span>
-          : choice.sub === null ? null : <span className="flex min-w-0 items-center gap-1 text-left text-[13px] font-medium leading-tight">{byPlay ? num : null}<span className={cx("min-w-0 opacity-80", nameFit(byPlay ? choice.sub : ""))}>{choice.sub}</span></span>}
+          : choice.sub === null ? null : <span className="flex min-w-0 items-center gap-1 text-left text-[13px] font-medium leading-tight">{byPlay ? num : null}<span className={cx("min-w-0 opacity-80", fit(choice.sub))}>{choice.sub}</span></span>}
       </span>
       <span className={cx("type-wide tnum shrink-0", stacked ? "text-[17px] leading-tight side:text-[20px]" : "text-[20px]")}>{chance(choice.p)}</span>
     </button>
@@ -79,7 +79,7 @@ function Segments({ label, items, coat, disabled, onPatch }: Board["segments"][n
             onClick={() => onPatch(it.patch)}
             className={cx("pick", FOCUS_RING, it.on && "pick-on", (items.length > 4 || items.some((x) => x.label.length > LONG_LABEL)) && "px-0.5 text-[13px]")}
           >
-            <span className={cx("block w-full leading-tight", nameFit(it.label))}>{it.label}</span>
+            <span className={cx("block w-full leading-tight", fit(it.label))}>{it.label}</span>
             {it.p === null ? null : <span className="tnum flex items-center gap-1 text-[13px] font-medium leading-none"><Num n={it.num} coat={coat} />{chance(it.p)}</span>}
           </button>
         ))}
@@ -113,7 +113,7 @@ function Steps({ sketch, coat, disabled, onNext }: { sketch: NonNullable<Board["
       <ol aria-label={fillCopy("bench.steps.aria")} className="m-0 flex min-w-0 list-none gap-1.5 p-0" style={{ flex: steps.length }}>
         {steps.map((s, i) => (
           <li key={i} aria-current={i === steps.length - 1 ? "step" : undefined} className={cx("flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-part border-2 px-1 leading-none", i === steps.length - 1 ? "border-board" : "border-ink bg-room-deep")}>
-            <span className="flex w-full min-w-0 items-center justify-center gap-1 text-[14px]">{steps.length > ROOMY_STEPS ? null : <Num n={s.num} coat={coat} />}<span className={cx("min-w-0 text-center font-bold leading-tight", nameFit(s.who))}>{s.who}</span></span>
+            <span className="flex w-full min-w-0 items-center justify-center gap-1 text-[14px]">{steps.length > ROOMY_STEPS ? null : <Num n={s.num} coat={coat} />}<span className={cx("min-w-0 text-center font-bold leading-tight", fit(s.who))}>{s.who}</span></span>
             <span className="truncate text-[13px] font-medium leading-tight text-ice-shade">{s.act}</span>
           </li>
         ))}

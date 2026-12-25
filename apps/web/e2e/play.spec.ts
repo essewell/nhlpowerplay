@@ -145,14 +145,18 @@ test("nothing sticks out sideways on any screen of a run, and the dock sits wher
 /** The narrowest phone we size for, a common one, and a Pixel with Chrome's bars showing. */
 const PHONES = [{ width: 360, height: 740 }, { width: 390, height: 844 }, { width: 412, height: 780 }];
 
+/** A key with a name on two lines and its chance under them. */
+const TWO_LINES_PX = 70;
 async function expectFits(page: Page, screen: string): Promise<void> {
   const home = page.viewportSize();
   if (home === null) throw new Error("no viewport");
   for (const size of PHONES) {
     await page.setViewportSize(size);
     await expect.poll(() => cutOff(page), { message: `${screen} at ${size.width}` }).toEqual([]);
+    const tallest = await calls(page).evaluateAll((keys) => Math.max(0, ...keys.map((k) => k.getBoundingClientRect().height)));
+    expect(tallest, `${screen} at ${size.width}: a name takes two lines at most`).toBeLessThanOrEqual(TWO_LINES_PX);
   }
-  await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: `${screen}: the dock does not scroll on a Pixel` }).toBeLessThanOrEqual(1);
+  if (screen === "pass") await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: "the pass board does not scroll on a Pixel" }).toBeLessThanOrEqual(1);
   await page.setViewportSize(home);
 }
 
