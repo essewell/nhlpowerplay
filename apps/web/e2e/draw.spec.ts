@@ -71,8 +71,9 @@ test("taps draw too: open ice sends him there, a teammate is a pass, and the spo
   await mode(page, "skate").tap();
   const [carrier, , mate] = await menOnPage(page);
   if (carrier === undefined || mate === undefined) throw new Error("nobody on the ice");
-  const there = await inside(page, carrier, 0.4);
-  await page.touchscreen.tap(there.x, there.y);
+  // Beside him, toward the middle: past a thumb's reach of the man himself, and short of the next one.
+  const middle = (page.viewportSize()?.width ?? 0) / 2, STEP_PX = 65;
+  await page.touchscreen.tap(carrier.x + (carrier.x < middle - 1 ? STEP_PX : -STEP_PX), carrier.y);
   await expect(drawnKey(page)).toBeVisible();
   await page.touchscreen.tap(mate.x, mate.y - 12);
   await expect(dock(page).locator('[data-pick="pass"]')).toHaveAttribute("aria-checked", "true");
