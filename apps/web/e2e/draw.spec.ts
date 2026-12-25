@@ -34,6 +34,29 @@ test("by thumb: two men drawn, a pass at the end, and it runs; the page never sc
   expect(call?.type === "move" ? call.lines.map((l) => l.id) : []).toEqual([carrier.id, mate.id]);
 });
 
+test("by thumb: a give-and-go off the man you pick, and it fits a phone", async ({ page }) => {
+  const n = await toDecision(page);
+  await mode(page, "skate").tap();
+  const [carrier, mate] = await menOnPage(page);
+  if (carrier === undefined || mate === undefined) throw new Error("nobody on the ice");
+  const give = dock(page).locator('[data-pick="give_and_go"]');
+  await drawByThumb(page, mate, await inside(page, mate, 0.4));
+  await expect(drawnKey(page)).toBeVisible();
+  await expect(give, "only when he cuts himself").toHaveCount(0);
+  await drawByThumb(page, carrier, await inside(page, carrier));
+  await give.tap();
+  const off = dock(page).getByRole("radiogroup", { name: fillCopy("bench.then.off"), exact: true });
+  await off.locator(`[data-pick="${mate.id}"]`).tap();
+  await expect(off.getByRole("radio", { checked: true })).toHaveAttribute("data-pick", String(mate.id));
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 412, height: 780 });
+  await expect.poll(() => dock(page).evaluate((el) => el.scrollHeight - el.clientHeight), { message: "the dock does not scroll" }).toBeLessThanOrEqual(1);
+  if (phone !== null) await page.setViewportSize(phone);
+  await drawnKey(page).tap();
+  await landed(page, "daily", n + 1);
+  expect((await savedRun(page, "daily"))?.calls[n]).toMatchObject({ type: "move", then: { type: "give_and_go", to: mate.id } });
+});
+
 test("a run you come back to says it was picked up, then says you can draw as soon as you press Skate", async ({ page }) => {
   await toDecision(page);
   await page.reload();
@@ -81,6 +104,7 @@ test("by mouse on a desktop: draw, undo, draw again, run it with the 1 key", asy
   await expect(drawnKey(page)).toHaveCount(0);
   await draw();
   await expect(drawnKey(page)).toBeVisible();
+  expect(await drawnKey(page).locator(".truncate").evaluateAll((all) => all.every((el) => el.scrollWidth <= el.clientWidth)), "nothing on the key is cut off").toBe(true);
   expect((await savedRun(page, "daily"))?.calls).toHaveLength(n);
   await page.keyboard.press("1");
   await landed(page, "daily", n + 1);

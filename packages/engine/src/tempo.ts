@@ -11,7 +11,7 @@
  * Math.sqrt, so browser and server agree to the bit.
  */
 import {
-  COVER, ENTRY, KILL, KILL_STYLES, MOVE, NET, OZ_SPOTS, PASS, QUALITY, RIM, RINK, SET_PLAYS, SET_PLAY_MAX_SPOT_DIST_FT, SHOT_OPTIONS,
+  BACK_DOOR, COVER, ENTRY, GIVE_AND_GO, KILL, KILL_STYLES, MOVE, NET, OZ_SPOTS, PASS, QUALITY, RIM, RINK, SET_PLAYS, SET_PLAY_MAX_SPOT_DIST_FT, SHOT_OPTIONS,
   SHOT_RANGE, SKATE, SKATE_SPEED_FPS, TEMPO, TIME, type KillStyle, type SetPlayId, type ShotOption, type SpotName,
 } from "./constants.ts";
 import { mirrorSpot, pkPositions, posOf, spotPos, type PpSpot } from "./formation.ts";
@@ -98,6 +98,19 @@ export function pkShape(puck: Vec2, arrival: Arrival, pkCount: number, style: Ki
   }));
 }
 
+/**
+ * O(D). A give-and-go, once the puck is at `puck`: the man who was on the passer at `from` goes with him to `to`, `n`
+ * moves into the chase. Nobody does when that man is now the one on the puck.
+ */
+export function followed(pk: readonly Vec2[], before: readonly Vec2[], from: Vec2, to: Vec2, puck: Vec2, n: number): Vec2[] {
+  const nearest = (ps: readonly Vec2[], p: Vec2): number => ps.reduce((b, q, i) => (dist(q, p) < dist(ps[b] ?? q, p) ? i : b), 0);
+  const i = nearest(before, from), p = pk[i], out = pk.map((x) => ({ ...x }));
+  if (p === undefined || i === nearest(pk, puck)) return out;
+  const u = fromNet(to), k = GIVE_AND_GO.FOLLOW[n] ?? 0;
+  out[i] = { x: p.x + k * (to.x - u.x * COVER.GOAL_SIDE_FT - p.x), y: p.y + k * (to.y - u.y * COVER.GOAL_SIDE_FT - p.y) };
+  return out;
+}
+
 /** O(1). How late the last move alone makes the goalie. */
 function lateFrom(puck: Vec2, arrival: NonNullable<Arrival>): number {
   const across = clamp(sweep(arrival.from, puck) / TEMPO.FULL_SWEEP, 0, 1) ** TEMPO.SWEEP_POW;
@@ -128,16 +141,16 @@ export interface Quality { total: number; goalie: number; crowd: number; angle: 
  * O(D). Multiplier on P(goal | unblocked): QUALITY.SET with the goalie set, up to QUALITY.LATE on a
  * one-timer with him fully late; then the defenders crowding the shooter, the shooting angle, the screen,
  * and whether the corner is on the side the goalie has not reached yet. `loose`: a rebound. The goalie is down
- * and stays down however it is shot, and bodies are still turning to find the puck.
+ * and stays down however it is shot, and bodies are still turning to find the puck. `open`: see backDoor.
  */
 export function shotQuality(option: ShotOption, at: Vec2, goalie: GoalieState, screened: boolean, pkPos: readonly Vec2[],
-  corner?: Corner, loose = false): Quality {
+  corner?: Corner, loose = false, open = 0): Quality {
   const d = dist(at, NET);
   const beaten = QUALITY.SET + (QUALITY.LATE - QUALITY.SET) * goalie.late * (loose ? 1 : SHOT_OPTIONS[option].keepsLate);
   // The kill always has a body on the man at the net front, whatever the shape says.
   // A wrap-around is finished at the post, wherever he starts it, so that is where they meet him.
   const meet = option === "wrap_around" ? { x: NET.x - GOAL_LINE_FT, y: clamp(at.y, -POST_Y, POST_Y) } : at;
-  const bodies = nearestThreat(meet, pkPos.map((pos) => ({ pos })), QUALITY.CROWD_SIGMA_FT) + (d <= TEMPO.NET_FT ? QUALITY.CROWD_NET : 0);
+  const bodies = nearestThreat(meet, pkPos.map((pos) => ({ pos })), QUALITY.CROWD_SIGMA_FT) + (d <= TEMPO.NET_FT ? QUALITY.CROWD_NET * (1 - open) : 0);
   const crowd = Math.max(QUALITY.CROWD_MIN, 1 - QUALITY.CROWD * bodies * (loose ? QUALITY.CROWD_LOOSE : 1));
   // A wrap-around ends in front of the net wherever it starts.
   const angle = option !== "wrap_around" && d > 0
@@ -195,18 +208,30 @@ function lanes(a: Vec2, b: Vec2): readonly { a: Vec2; b: Vec2 }[] {
 
 /**
  * O(D). Pass odds against defenders at `pkPos`. `feedLogit`: extra difficulty of a set play's feed. `mid`: where it is
- * lost when it does not get there.
+ * lost when it does not get there. `open`: see backDoor.
  */
 export function passOdds(from: Skater, to: Skater, pkPos: readonly Vec2[], style: KillStyle, arrival: Arrival,
-  feedLogit = 0): Result<PassLikelihood & { mid: Vec2 }> {
+  feedLogit = 0, open = 0): Result<PassLikelihood & { mid: Vec2 }> {
   let best: (PassLikelihood & { mid: Vec2 }) | null = null;
   for (const l of lanes(from.pos, to.pos)) {
-    const r = passLikelihood({ ...from, pos: l.a }, { ...to, pos: l.b }, pkPos.map((pos) => ({ pos })));
+    const r = passLikelihood({ ...from, pos: l.a }, { ...to, pos: l.b }, pkPos.map((pos) => ({ pos })), open);
     if (!r.ok) return r;
     if (best === null || r.value.p > best.p) best = { ...r.value, mid: { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 } };
   }
   if (best === null) return err("no passing lane");
   return ok({ ...best, p: pressed(best.p, style, arrival, to.pos, PASS.FLOOR, PASS.CAP, feedLogit) });
+}
+
+/**
+ * O(1). How far the kill has lost a man who ran from `from` to `to` with the puck at `puck`, `n` moves into the
+ * chase: 0 (they saw him go) to 1. null when it is no back door: he has to come from somewhere else and end up beside
+ * the post the puck is not on.
+ */
+export function backDoor(puck: Vec2, from: Vec2, to: Vec2, n: number): number | null {
+  const y = Math.abs(to.y), depth = NET.x - to.x;
+  if (puck.x > NET.x || Math.abs(puck.y) < BACK_DOOR.PUCK_FT || puck.y * to.y >= 0) return null;
+  if (depth < 0 || depth > BACK_DOOR.DEPTH_FT || y < BACK_DOOR.NEAR_Y || y > BACK_DOOR.FAR_Y || dist(from, to) < BACK_DOOR.RUN_FT) return null;
+  return BACK_DOOR.OPEN[n] ?? 0;
 }
 
 export interface RimOdds { p: number; distanceFt: number; receiverThreat: number; end: Vec2 }
@@ -249,14 +274,8 @@ function renamed(spots: readonly PpSpot[], moved: ReadonlyMap<number, Vec2>): Pp
   return spots.map((x) => named.get(x.id) ?? { ...x });
 }
 
-/**
- * O(T x D + S^2). Everybody skates his line at the same time. The kill is walked along with the puck, MOVE.STEPS_PER_S
- * times a second, from where it stands to where the new play pulls it; the closest each defender gets on the way, plus
- * who is there at the end, is what the carrier has to survive. A teammate without a line whose ice he skates into
- * takes the ice he left. `carrier` stands where the puck is.
- */
-export function playMove(spots: readonly PpSpot[], carrier: Skater, lines: readonly MoveLine[], pkPos: readonly Vec2[], style: KillStyle,
-  arrival: Arrival): Result<Played> {
+/** O(S x P). The lines by skater, or why they cannot be skated. They may come from the network. */
+function checkedLines(spots: readonly PpSpot[], carrierId: number, lines: readonly MoveLine[]): Result<Map<number, MoveLine>> {
   if (!Array.isArray(lines) || lines.length === 0) return err("a drawn play needs a line");
   const by = new Map<number, MoveLine>();
   for (const l of lines as readonly unknown[]) {
@@ -264,29 +283,59 @@ export function playMove(spots: readonly PpSpot[], carrier: Skater, lines: reado
     const line = l as MoveLine, man = spots.find((x) => x.id === line.id);
     if (man === undefined) return err(`no skater ${String(line.id)} to move`);
     if (by.has(line.id)) return err(`two lines for skater ${line.id}`);
-    const why = lineProblem(posOf(man), line.path, line.id === carrier.id ? MOVE.CARRY_MAX_FT : MOVE.FREE_MAX_FT);
+    const why = lineProblem(posOf(man), line.path, line.id === carrierId ? MOVE.CARRY_MAX_FT : MOVE.FREE_MAX_FT);
     if (why !== null) return err(`skater ${line.id}: ${why}`);
     by.set(line.id, line);
   }
-  const start = carrier.pos, own = by.get(carrier.id)?.path ?? [], len = pathLength(start, own);
-  const free = lines.reduce((m, l) => { const x = spots.find((s) => s.id === l.id); return x === undefined || x.id === carrier.id ? m : Math.max(m, pathLength(posOf(x), l.path)); }, 0);
-  const seconds = Math.max(1, Math.ceil(len > 0 ? len / SKATE_SPEED_FPS : free / MOVE.FREE_SPEED_FPS));
+  return ok(by);
+}
 
-  // ---- where everybody ends up: the puck first, then the others in line order
+/**
+ * O(S^2). Everybody's place when the lines have been skated: `first` all the way to the end of his, the others in line
+ * order as far as `seconds` take them. A man without a line whose ice is skated into takes the ice the other one left.
+ */
+function skated(spots: readonly PpSpot[], first: number, by: ReadonlyMap<number, MoveLine>, seconds: number): PpSpot[] {
   const moved = new Map<number, Vec2>();
-  const ordered = [...spots].filter((x) => by.has(x.id)).sort((a, b) => Number(b.id === carrier.id) - Number(a.id === carrier.id));
+  const ordered = [...spots].filter((x) => by.has(x.id)).sort((a, b) => Number(b.id === first) - Number(a.id === first));
   for (const x of ordered) {
     const line = by.get(x.id);
     if (line === undefined) continue;
-    const p = pointAlong(posOf(x), line.path, x.id === carrier.id ? len : seconds * MOVE.FREE_SPEED_FPS);
+    const p = pointAlong(posOf(x), line.path, x.id === first ? pathLength(posOf(x), line.path) : seconds * MOVE.FREE_SPEED_FPS);
     moved.set(x.id, { x: Math.round(p.x) + 0, y: Math.round(p.y) + 0 }); // + 0: no negative zero
   }
   for (const mover of ordered) {
     const to = moved.get(mover.id), home = posOf(mover);
-    const bumped = to === undefined ? undefined : spots.find((x) => x.id !== carrier.id && !moved.has(x.id) && dist(posOf(x), to) <= MOVE.SWITCH_FT);
+    const bumped = to === undefined ? undefined : spots.find((x) => x.id !== first && !moved.has(x.id) && dist(posOf(x), to) <= MOVE.SWITCH_FT);
     if (bumped !== undefined) moved.set(bumped.id, home);
   }
-  const after = renamed(spots, moved);
+  return renamed(spots, moved);
+}
+
+/**
+ * O(S^2). The first half of a give-and-go: the puck goes to `to` and everybody skates while it travels, the passer
+ * included, without the puck. The kill chases the pass, so it is one move further along when the puck comes back.
+ */
+export function giveAway(spots: readonly PpSpot[], carrier: Skater, lines: readonly MoveLine[], style: KillStyle, arrival: Arrival): Result<Pick<Played, "spots" | "seconds" | "arrival">> {
+  const by = checkedLines(spots, carrier.id, lines);
+  if (!by.ok) return by;
+  if (!by.value.has(carrier.id)) return err("a give-and-go needs a line for the man with the puck");
+  const seconds = KILL[style].PASS_S;
+  return ok({ spots: skated(spots, carrier.id, by.value, seconds), seconds, arrival: { from: { ...carrier.pos }, how: "pass", n: nextBuild(arrival) } });
+}
+
+/**
+ * O(T x D + S^2). Everybody skates his line at the same time. The kill is walked along with the puck, MOVE.STEPS_PER_S
+ * times a second, from where it stands to where the new play pulls it; the closest each defender gets on the way, plus
+ * who is there at the end, is what the carrier has to survive. `carrier` stands where the puck is.
+ */
+export function playMove(spots: readonly PpSpot[], carrier: Skater, lines: readonly MoveLine[], pkPos: readonly Vec2[], style: KillStyle,
+  arrival: Arrival): Result<Played> {
+  const read = checkedLines(spots, carrier.id, lines);
+  if (!read.ok) return read;
+  const start = carrier.pos, own = read.value.get(carrier.id)?.path ?? [], len = pathLength(start, own);
+  const free = lines.reduce((m, l) => { const x = spots.find((s) => s.id === l.id); return x === undefined || x.id === carrier.id ? m : Math.max(m, pathLength(posOf(x), l.path)); }, 0);
+  const seconds = Math.max(1, Math.ceil(len > 0 ? len / SKATE_SPEED_FPS : free / MOVE.FREE_SPEED_FPS));
+  const after = skated(spots, carrier.id, read.value, seconds);
   const me = after.find((x) => x.id === carrier.id);
   if (me === undefined) return err("the man with the puck is not on the ice");
   const end = posOf(me);
@@ -329,8 +378,8 @@ export interface PricedShot extends ShotLikelihood { quality: number; late: numb
 
 /** O(D + R). Shot odds for a shooter standing at `shooter.pos`. `arrival`: how the puck got to him. */
 export function shotOdds(input: RunInput, shooter: Skater, option: ShotOption, corner: Corner, pkPos: readonly Vec2[],
-  goalie: GoalieState, screened: boolean, arrival: Arrival = null): Result<PricedShot> {
-  const why = shotQuality(option, shooter.pos, goalie, screened, pkPos, corner, arrival?.how === "rebound");
+  goalie: GoalieState, screened: boolean, arrival: Arrival = null, open = 0): Result<PricedShot> {
+  const why = shotQuality(option, shooter.pos, goalie, screened, pkPos, corner, arrival?.how === "rebound", open);
   const g = input.pk.goalie;
   const r = shotLikelihood(shooter, g, option, zoneFor(corner, g), pkPos.map((pos) => ({ pos })), input.rates, why.total);
   return r.ok ? ok({ ...r.value, quality: why.total, late: goalie.late, why }) : r;
@@ -382,16 +431,16 @@ export function setPlayReceiver(spots: readonly PpSpot[], carrierId: number, toS
 
 /**
  * O(D + R). A feed and the shot off it in one motion, the feed priced as the kill stands now, the shot with the defence
- * at its latest (no time between pass and shot). `recv.pos` is where he shoots from.
+ * at its latest (no time between pass and shot). `recv.pos` is where he shoots from. `open`: see backDoor.
  */
 export function feedAndShoot(input: RunInput, option: ShotOption, corner: Corner, feedLogit: number, from: Skater, recv: Skater,
-  pkPos: readonly Vec2[], style: KillStyle, arrival: Arrival, spots: readonly PpSpot[]): Result<{ pass: PassLikelihood & { mid: Vec2 }; shot: PricedShot }> {
-  const pass = passOdds(from, recv, pkPos, style, arrival, feedLogit);
+  pkPos: readonly Vec2[], style: KillStyle, arrival: Arrival, spots: readonly PpSpot[], open = 0): Result<{ pass: PassLikelihood & { mid: Vec2 }; shot: PricedShot }> {
+  const pass = passOdds(from, recv, pkPos, style, arrival, feedLogit, open);
   if (!pass.ok) return pass;
   const next: Arrival = { from: from.pos, how: "pass", n: nextBuild(arrival) };
   const late = pkShape(recv.pos, next, pkPos.length, style, true, loners(spots, recv.id));
   if (!late.ok) return late;
-  const shot = shotOdds(input, recv, option, corner, late.value, goalieFor(recv.pos, next, true), isScreened(spots, recv.id));
+  const shot = shotOdds(input, recv, option, corner, late.value, goalieFor(recv.pos, next, true), isScreened(spots, recv.id), null, open);
   return shot.ok ? ok({ pass: pass.value, shot: shot.value }) : shot;
 }
 /** O(D + R). A set play, by name. */

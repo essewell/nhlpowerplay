@@ -252,6 +252,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | call.move | {name} to {place} |
 | call.move.more | {move}, {n} more moving |
 | call.move.then | {move}, then {then} |
+| call.giveAndGo | Give-and-go: {name} off {to}, to {place} |
 | call.then.pass | a pass to {name} |
 | call.then.oneTimer | a one-timer for {name} |
 | call.then.shoot | a shot |

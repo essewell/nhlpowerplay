@@ -34,7 +34,7 @@ import {
   strengthOf,
 } from "./clock.ts";
 import {
-  BASE_SKATERS, BREAKOUT, CLEAR_REENTRY_MIN_S, FACEOFF, FACEOFF_DOTS, KILL, MAX_AUTO_STEPS_PER_CALL, MAX_CALLS_PER_RUN, MOVE,
+  BASE_SKATERS, BREAKOUT, CLEAR_REENTRY_MIN_S, FACEOFF, FACEOFF_DOTS, GIVE_AND_GO, KILL, MAX_AUTO_STEPS_PER_CALL, MAX_CALLS_PER_RUN, MOVE,
   NET, OPENING_FACEOFF_LEFT_P, OZ_BOUNDS, OZ_SPOTS, PK, PP_FORMATIONS, PROB_QUANTUM, RECOVERY,
   REGULATION_PERIODS, SET_PLAYS, SHOT_OPTIONS, SKATE_MAX_FT, TEMPO, TIME,
   type KillStyle, type SetPlayId, type ShotOption, type SpotName,
@@ -50,7 +50,7 @@ import { prngNext } from "./modes.ts";
 import { rimRoute, throughNet } from "./path.ts";
 import { err, ok, type Result } from "./result.ts";
 import {
-  atNetFront, entryOdds, drawTakers, faceoffOdds, feedAndShoot, goalieFor, isScreened, killStyleOf, legalShots, loners, nextBuild, passOdds, pkShape,
+  atNetFront, backDoor, buildOf, entryOdds, drawTakers, faceoffOdds, feedAndShoot, followed, giveAway, goalieFor, isScreened, killStyleOf, legalShots, loners, nextBuild, passOdds, pkShape,
   playMove, rimOdds, setPlayOdds, setPlayReceiver, setPlayTarget, shotOdds, shotSplit, skateTo, type Played, type PricedShot,
   shotSeconds,
 } from "./tempo.ts";
@@ -568,6 +568,8 @@ export type Plan =
   | { kind: "pass"; to: number; p: number; mid: Vec2; n: number }
   | { kind: "rim"; to: number; p: number; arrival: NonNullable<Arrival>; end: Vec2 }
   | { kind: "move"; to: SpotName; play: Played; then: ThenPlan | null }
+  /** `give`: the pass to `to`, `back`: the one to the shooter, who is where `play` leaves him; the kill is at `pkPos` in between. */
+  | { kind: "give_and_go"; to: number; play: Pick<Played, "spots" | "seconds" | "arrival">; pkPos: Vec2[]; give: { p: number; mid: Vec2 }; back: { p: number; mid: Vec2 }; shot: PricedShot; door: boolean }
   | { kind: "shoot"; shooterId: number; at: Vec2; shot: PricedShot }
   | { kind: "set_play"; receiverId: number; toSpot: SpotName; passP: number; mid: Vec2; shot: PricedShot }
   | { kind: "faceoff"; dot: FaceoffDot; takerId: number; target: FaceoffTarget; p: number; formation?: PpFormationName }
@@ -575,8 +577,8 @@ export type Plan =
   | { kind: "breakout"; method: BreakoutMethod; p: number };
 /** The preset action at the end of a drawn play, priced from where it leaves everybody. */
 export type ThenPlan =
-  | { kind: "pass"; to: number; p: number; mid: Vec2; n: number }
-  | { kind: "one_timer"; to: number; passP: number; mid: Vec2; shot: PricedShot }
+  | { kind: "pass"; to: number; p: number; mid: Vec2; n: number; door: boolean }
+  | { kind: "one_timer"; to: number; passP: number; mid: Vec2; shot: PricedShot; door: boolean }
   | { kind: "shoot"; shot: PricedShot };
 export interface Evaluated { option: CallOption; plan: Plan }
 
@@ -642,7 +644,7 @@ function callDetail(call: Call): Record<string, string | number> {
   switch (call.type) {
     case "pass": return { type: call.type, to: call.to, ...(call.rim === true ? { rim: "rim" } : {}) };
     case "move": return { type: call.type, lines: writeLines(call.lines), ...(call.then === undefined ? {} : { then: call.then.type,
-      ...(call.then.type === "shoot" ? { option: call.then.option } : { to: call.then.to, ...(call.then.type === "one_timer" ? { option: "one_timer" } : {}) }),
+      ...(call.then.type === "shoot" ? { option: call.then.option } : { to: call.then.to, ...(call.then.type === "pass" ? {} : { option: "one_timer" }) }),
       ...(call.then.type === "pass" ? {} : { corner: call.then.corner }) }) };
     case "skate": return { type: call.type, to: call.to };
     case "shoot": return { type: call.type, option: call.option, corner: call.corner };
@@ -709,6 +711,7 @@ export function evaluate(v: View, call: Call): Result<Evaluated> {
       if (ph.kind !== "decision") return wrongPhase();
       const c = carrierOf(v);
       if (!c.ok) return c;
+      if (isObj(call.then) && call.then.type === "give_and_go") return evaluateGive(v, c.value, call, call.then);
       const r = playMove(v.s.ppSpots, c.value, call.lines, v.s.pkPos, v.kill, v.s.arrival);
       if (!r.ok) return r;
       const play = r.value, to = play.spots.find((x) => x.id === c.value.id)?.spot;
@@ -787,7 +790,7 @@ export function evaluate(v: View, call: Call): Result<Evaluated> {
 }
 
 /** The state a drawn play leaves behind if he keeps the puck, a moment before the next touch. O(S + D). */
-export function afterPlay(s: RunState, play: Played, carrierId: number, kill: KillStyle, commit = false): Result<RunState> {
+export function afterPlay(s: RunState, play: Pick<Played, "spots" | "arrival">, carrierId: number, kill: KillStyle, commit = false): Result<RunState> {
   const me = play.spots.find((x) => x.id === carrierId);
   if (me === undefined) return err("the carrier has no place after the play");
   const puck = posOf(me), pk = pkShape(puck, play.arrival, s.pkPos.length, kill, commit, loners(play.spots, carrierId));
@@ -813,19 +816,57 @@ function evaluateThen(v: View, play: Played, then: Then): Result<{ plan: ThenPla
   if (then.to === id || !play.spots.some((x) => x.id === then.to)) return err(`unknown pass target ${String(then.to)}`);
   const to = ppSkaterAt(w, then.to);
   if (!to.ok) return to;
+  const open = slipped(v, me.value.pos, to.value, v.s.arrival), door: Record<string, number> = open === null ? {} : { backDoor: open };
   if (then.type === "pass") {
-    const r = passOdds(me.value, to.value, s.value.pkPos, v.kill, s.value.arrival);
+    const r = passOdds(me.value, to.value, s.value.pkPos, v.kill, s.value.arrival, 0, open ?? 0);
     if (!r.ok) return r;
     const { p, laneThreat, receiverThreat, mid } = r.value;
-    return ok({ plan: { kind: "pass", to: then.to, p, mid, n: nextBuild(play.arrival) }, p, breakdown: { laneThreat, receiverThreat, passP: p }, seconds: passS });
+    return ok({ plan: { kind: "pass", to: then.to, p, mid, n: nextBuild(play.arrival), door: open !== null }, p, breakdown: { laneThreat, receiverThreat, passP: p, ...door }, seconds: passS });
   }
   if (!isCorner(then.corner)) return err(`unknown corner ${String(then.corner)}`);
   if (!legalShots(to.value.pos, { from: me.value.pos, how: "pass" }).includes("one_timer")) return err("no one-timer from there");
-  const r = feedAndShoot(v.input, "one_timer", then.corner, 0, me.value, to.value, s.value.pkPos, v.kill, s.value.arrival, play.spots);
+  const r = feedAndShoot(v.input, "one_timer", then.corner, 0, me.value, to.value, s.value.pkPos, v.kill, s.value.arrival, play.spots, open ?? 0);
   if (!r.ok) return r;
   const { pass, shot } = r.value;
-  return ok({ plan: { kind: "one_timer", to: then.to, passP: pass.p, mid: pass.mid, shot }, p: pass.p * shot.pGoal,
-    breakdown: { ...shotBreakdown(shot), passP: pass.p }, seconds: passS + TIME.SHOT_S });
+  return ok({ plan: { kind: "one_timer", to: then.to, passP: pass.p, mid: pass.mid, shot, door: open !== null }, p: pass.p * shot.pGoal,
+    breakdown: { ...shotBreakdown(shot), passP: pass.p, ...door }, seconds: passS + TIME.SHOT_S });
+}
+
+/** O(S). tempo.backDoor for a man standing at `to.pos` after a play: how open he is, `arrival` telling how long the kill has been chasing. */
+function slipped(v: View, puck: Vec2, to: Skater, arrival: Arrival): number | null {
+  const was = placeOf(v, to.id);
+  return was.ok ? backDoor(puck, posOf(was.value), to.pos, buildOf(arrival)) : null;
+}
+
+/** The state between the two passes of a give-and-go, the puck on `to`'s stick. O(S + D). */
+export function afterGive(s: RunState, play: Pick<Played, "spots" | "arrival">, carrierId: number, to: number, kill: KillStyle): Result<RunState> {
+  const next = afterPlay(s, play, to, kill), was = s.ppSpots.find((x) => x.id === carrierId), is = play.spots.find((x) => x.id === carrierId);
+  if (!next.ok) return next;
+  if (was === undefined || is === undefined) return err(`PP skater ${carrierId} is not on the ice`);
+  return ok({ ...next.value, pkPos: followed(next.value.pkPos, s.pkPos, posOf(was), posOf(is), next.value.puck, buildOf(s.arrival)) });
+}
+
+/** A give-and-go: the pass off as the kill stands now, the pass back and the shot as that leaves it. O(S^2 + D + R). */
+function evaluateGive(v: View, me: Skater, call: Extract<Call, { type: "move" }>, then: Extract<Then, { type: "give_and_go" }>): Result<Evaluated> {
+  if (!isCorner(then.corner)) return err(`unknown corner ${String(then.corner)}`);
+  if (then.to === me.id || !v.s.ppSpots.some((x) => x.id === then.to)) return err(`unknown pass target ${String(then.to)}`);
+  const play = giveAway(v.s.ppSpots, me, call.lines, v.kill, v.s.arrival);
+  if (!play.ok) return play;
+  const s = afterGive(v.s, play.value, me.id, then.to, v.kill);
+  if (!s.ok) return s;
+  const { pkPos } = s.value, w: View = { ...v, s: s.value }, wall = ppSkaterAt(w, then.to), back = ppSkaterAt(w, me.id);
+  if (!wall.ok) return wall;
+  if (!back.ok) return back;
+  if (!legalShots(back.value.pos, { from: wall.value.pos, how: "pass" }).includes("one_timer")) return err("no one-timer from there");
+  const give = passOdds(me, wall.value, v.s.pkPos, v.kill, v.s.arrival);
+  if (!give.ok) return give;
+  const open = slipped(v, wall.value.pos, back.value, s.value.arrival);
+  const r = feedAndShoot(v.input, "one_timer", then.corner, 0, wall.value, back.value, pkPos, v.kill, s.value.arrival, play.value.spots, open ?? 0);
+  if (!r.ok) return r;
+  const { pass, shot } = r.value, giveP = give.value.p;
+  const o = option(v, call, giveP * pass.p * shot.pGoal, { ...shotBreakdown(shot), giveP, passP: pass.p, ...(open === null ? {} : { backDoor: open }) },
+    play.value.seconds + GIVE_AND_GO.RETURN_S + TIME.SHOT_S);
+  return o.ok ? ok({ option: o.value, plan: { kind: "give_and_go", to: then.to, play: play.value, pkPos, give: { p: giveP, mid: give.value.mid }, back: { p: pass.p, mid: pass.mid }, shot, door: open !== null } }) : o;
 }
 
 /**
@@ -1038,10 +1079,13 @@ export function faceoffWinner(spots: readonly PpSpot[], target: FaceoffTarget, d
   return nearestPp(group.length > 0 ? group : spots, FACEOFF_DOTS[dot]);
 }
 
+/** O(1). For the log: this pass goes to the back door. */
+const doorDetail = (plan: { door?: boolean }): Detail => (plan.door === true ? { door: true } : {});
+
 /** A pass from where the puck is. O(S). */
-function feed(m: Sim, plan: Extract<ThenPlan, { kind: "pass" }>): Result<Action | null> {
+function feed(m: Sim, plan: Omit<Extract<ThenPlan, { kind: "pass" }>, "door"> & { door?: boolean }): Result<Action | null> {
   const from = copyVec(m.s.puck);
-  if (draw(m, "pass", plan.p, { to: plan.to })) return giveTo(m, plan.to, { from, how: "pass", n: plan.n });
+  if (draw(m, "pass", plan.p, { to: plan.to, ...doorDetail(plan) })) return giveTo(m, plan.to, { from, how: "pass", n: plan.n });
   return passFailure(m, plan.mid);
 }
 
@@ -1073,9 +1117,22 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
       if (then === null) return giveTo(m, c.id, play.arrival);
       if (then.kind === "shoot") return shotChain(m, c.id, puck, then.shot);
       if (then.kind === "pass") return feed(m, then);
-      if (!draw(m, "pass", then.passP, { to: then.to, setPlay: true })) return passFailure(m, then.mid);
+      if (!draw(m, "pass", then.passP, { to: then.to, setPlay: true, ...doorDetail(then) })) return passFailure(m, then.mid);
       const recv = placeOf(m, then.to);
       return recv.ok ? shotChain(m, then.to, posOf(recv.value), then.shot) : recv;
+    }
+    case "give_and_go": {
+      const c = m.s.carrier;
+      if (c.kind !== "pp") return err("a give-and-go without a PP carrier");
+      m.s.ppSpots = plan.play.spots.map((x) => ({ ...x }));
+      if (!draw(m, "pass", plan.give.p, { to: plan.to, give: true })) return passFailure(m, plan.give.mid);
+      const wall = placeOf(m, plan.to), me = placeOf(m, c.id);
+      if (!wall.ok) return wall;
+      if (!me.ok) return me;
+      m.s.pkPos = plan.pkPos.map(copyVec);
+      m.s.puck = posOf(wall.value);
+      if (!draw(m, "pass", plan.back.p, { to: c.id, setPlay: true, back: true, ...doorDetail(plan) })) return passFailure(m, plan.back.mid);
+      return shotChain(m, c.id, posOf(me.value), plan.shot);
     }
     case "shoot":
       return shotChain(m, plan.shooterId, plan.at, plan.shot);
@@ -1296,10 +1353,11 @@ export function legalCalls(state: RunState, input: RunInput): Result<CallOption[
 
 /**
  * A drawn play as it stands, priced as applyCall samples it, and everything he could do the moment he is there: a pass
- * to each teammate, the best corner of a one-timer for each, and his own best shot. `play` says where everybody gets to.
+ * to each teammate, the best corner of a one-timer for each, his own best shot, and a give-and-go off each when he has a
+ * line himself. `play` says where everybody gets to; `give` the same for a give-and-go, which leaves more time to skate.
  * Errors when the lines cannot be skated. O(S x (D + R)).
  */
-export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[]): Result<{ play: Played; keep: CallOption; then: CallOption[] }> {
+export function drawnOptions(state: RunState, input: RunInput, lines: readonly MoveLine[]): Result<{ play: Played; give: Pick<Played, "spots" | "seconds"> | null; keep: CallOption; then: CallOption[] }> {
   const gt = validateStatic(input);
   if (!gt.ok) return gt;
   const v = makeView(state, input, gt.value);
@@ -1315,6 +1373,12 @@ export function drawnOptions(state: RunState, input: RunInput, lines: readonly M
     return [[{ type: "pass", to: x.id }], ...(quick ? [CORNERS.map((corner): Then => ({ type: "one_timer", to: x.id, corner }))] : [])];
   });
   thens.push(legalShots(me, plan.play.arrival).flatMap((option) => CORNERS.map((corner): Then => ({ type: "shoot", option, corner }))));
+  // Whoever gives it back, he shoots from the same place: ask once.
+  const skater = ppSkaterAt(v.value, c.id);
+  const away = skater.ok && lines.some((l) => l.id === c.id) && legalShots(me, { from: NET, how: "pass" }).includes("one_timer")
+    ? giveAway(v.value.s.ppSpots, skater.value, lines, v.value.kill, v.value.s.arrival) : null;
+  const give = away?.ok === true ? away.value : null;
+  if (give !== null) for (const x of give.spots) if (x.id !== c.id) thens.push(CORNERS.map((corner): Then => ({ type: "give_and_go", to: x.id, corner })));
   const then: CallOption[] = [];
   for (const group of thens) {
     let best: CallOption | null = null;
@@ -1325,7 +1389,7 @@ export function drawnOptions(state: RunState, input: RunInput, lines: readonly M
     }
     if (best !== null) then.push(best);
   }
-  return ok({ play: plan.play, keep, then });
+  return ok({ play: plan.play, give, keep, then });
 }
 
 /**

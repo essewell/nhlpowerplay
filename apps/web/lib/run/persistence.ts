@@ -28,7 +28,7 @@ export const STORAGE_KEYS = {
   history: "powerplay.v1.daily.history",
 } as const;
 
-export const RUN_VERSION = 4;
+export const RUN_VERSION = 5;
 
 export interface StoredRun {
   v: typeof RUN_VERSION;

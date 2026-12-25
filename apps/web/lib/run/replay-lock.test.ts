@@ -14,7 +14,10 @@ import { drawnPlay } from "../testing/pauses.ts";
 import { RUN_VERSION } from "./persistence.ts";
 
 const SEEDS = 12;
-const LOCK = { version: 4, fingerprint: 3921168653 };
+/** Node versions differ in the last digit of Math.exp. The engine rounds before every draw, so that changes no run. */
+const DIGITS = 12;
+const steady = (_key: string, v: unknown): unknown => (typeof v === "number" ? Number(v.toPrecision(DIGITS)) : v);
+const LOCK = { version: 5, fingerprint: 3473246358 };
 
 test("the engine replays saved runs the same way, or RUN_VERSION was raised", () => {
   const ends: unknown[] = [];
@@ -36,5 +39,5 @@ test("the engine replays saved runs the same way, or RUN_VERSION was raised", ()
       ends.push([name, seed, end.value.log]);
     }
   }
-  assert.deepEqual({ version: RUN_VERSION, fingerprint: fnv1a(JSON.stringify(ends)) }, LOCK);
+  assert.deepEqual({ version: RUN_VERSION, fingerprint: fnv1a(JSON.stringify(ends, steady)) }, LOCK);
 });

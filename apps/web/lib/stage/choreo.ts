@@ -10,9 +10,9 @@
 import { FACEOFF_DOTS, OZ_SPOTS, type KillStyle, type SpotName } from "@powerplay/engine/constants.ts";
 import type { Vec2 } from "@powerplay/engine/likelihood.ts";
 import { rimPath, roundNet } from "@powerplay/engine/path.ts";
-import { afterPlay, readLines } from "@powerplay/engine/sim.ts";
+import { afterGive, afterPlay, readLines } from "@powerplay/engine/sim.ts";
 import type { RunEvent, RunState, Then } from "@powerplay/engine/sim-types.ts";
-import { playMove } from "@powerplay/engine/tempo.ts";
+import { giveAway, playMove } from "@powerplay/engine/tempo.ts";
 import type { Cue as CueId, PlayOptions as PlayOpts } from "../sound/index.ts";
 import { cornerAt } from "./corners.ts";
 import { cutWay, nearestAlong, paintedPlay, wayLength, waysOf } from "./drawn.ts";
@@ -61,6 +61,8 @@ const AT_FEET_FT = 9;
 const DOWN_ICE: Vec2 = { x: -70, y: 0 };
 const BENCH_DOOR: Vec2 = { x: -26, y: 40 };
 const PARTY_SPINS = 2;
+/** Share of the cut that is skated when the puck comes back in a give-and-go: it meets him in stride. */
+const GIVE_BACK = 0.8;
 
 const clampTurn = (a: number): number => Math.max(-TURN_MAX, Math.min(TURN_MAX, a));
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -270,6 +272,19 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
     d.spotTo(t, t + ms, to);
     return ms;
   };
+  /** Everybody along his way at once, up to `share` of it; the puck goes with `withPuck`. */
+  const skateAll = (ways: ReadonlyMap<number, Vec2[]>, ms: number, share = 1, withPuck: number | null = null): void => {
+    for (const [who, whole] of ways) {
+      const way = cutWay(whole, wayLength(whole) * share), end = way[way.length - 1], home = way[0];
+      if (end === undefined || home === undefined) continue;
+      const pose = { turn: lookYou(home, end), lean: Math.max(-0.2, Math.min(0.2, (home.y - end.y) * 0.01)) };
+      d.along(way, t, ms, (t0, t1, p) => {
+        d.man(who, t0, t1, { ...p, ...pose }, "linear");
+        if (who === withPuck) { d.puckTo(t0, t1, { ...bladeAt(p), z: 0 }); d.spotTo(t0, t1, p); }
+      });
+      d.man(who, t + ms, t + ms + 160, { lean: 0 });
+    }
+  };
   /** The kill and goalie chase the puck to their next places while it is still moving: late, never early. */
   const chase = (ms: number, to: Layout | null = inZone ? goalTo : null): void => {
     if (to === null) return;
@@ -327,6 +342,24 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
       }
       case "draw:pass": {
         const toId = num(e, "to");
+        if (e.detail?.["give"] === true && toId !== null && d.carrier !== null && call !== undefined) {
+          // Everybody goes while the puck is on its way to the man who gives it back.
+          const id = d.carrier, lines = readLines(str(call, "lines") ?? "");
+          const play = giveAway(prev.ppSpots, { ...ANYBODY, id, pos: prev.puck }, lines, o.kill, prev.arrival);
+          if (!play.ok) break;
+          const ways = waysOf(start.men, prev.ppSpots, play.value, lines, id), wall = ways.get(toId)?.at(-1) ?? d.manAt(toId, t);
+          const between = afterGive(prev as RunState, play.value, id, toId, o.kill);
+          const ms = MS.SKATE_MIN + Math.max(...[...ways.values()].map(wayLength)) * MS.SKATE_PER_FT;
+          d.play = { lines: paintedPlay(start.men, ways, id, thenOf(call)), until: t + ms };
+          skateAll(ways, ms);
+          d.cue(t, "skate", pan(d.manAt(id, t)));
+          const stop = hit ? bladeAt(wall) : events.slice(i + 1).map(at).find((p) => p !== null) ?? midpoint(d.puckAt(t), wall);
+          const passMs = passTo(stop, !hit);
+          chase(ms, between.ok ? layoutOf(between.value) : undefined);
+          if (hit) { d.cue(t + passMs, "receive", pan(stop)); d.carrier = toId; t += Math.max(passMs, ms * GIVE_BACK); }
+          else { t += passMs * 0.92; d.cue(t, "block", { ...pan(stop), gain: 0.6 }); }
+          break;
+        }
         const target = toId === null ? null : (inZone ? goalTo.men.get(toId) : undefined) ?? (toId === null ? null : d.manAt(toId, t));
         if (e.detail?.["rim"] === true && target !== null) {
           // Round the boards and behind the net, and onto his stick if he gets there first.
@@ -389,15 +422,7 @@ export function choreograph(prev: StageState & Pick<RunState, "arrival">, next: 
         const far = Math.max(...[...ways.values()].map(wayLength)), lost = hit ? null : (at(e) ?? from);
         const share = lost === null || wayLength(mine) === 0 ? 1 : nearestAlong(mine, lost) / wayLength(mine);
         const ms = (MS.SKATE_MIN + far * MS.SKATE_PER_FT) * Math.max(0.2, share);
-        for (const [who, whole] of ways) {
-          const way = cutWay(whole, wayLength(whole) * share), end = way[way.length - 1] ?? from, home = way[0] ?? from;
-          const pose = { turn: lookYou(home, end), lean: Math.max(-0.2, Math.min(0.2, (home.y - end.y) * 0.01)) };
-          d.along(way, t, ms, (t0, t1, p) => {
-            d.man(who, t0, t1, { ...p, ...pose }, "linear");
-            if (who === id) { d.puckTo(t0, t1, { ...bladeAt(p), z: 0 }); d.spotTo(t0, t1, p); }
-          });
-          d.man(who, t + ms, t + ms + 160, { lean: 0 });
-        }
+        skateAll(ways, ms, share, id);
         if (text !== null) d.play = { lines: paintedPlay(start.men, ways, id, then), until: t + ms };
         d.cue(t, "skate", pan(from)); d.cue(t + ms * 0.5, "skate", pan(mine[mine.length - 1] ?? from));
         const after = afterPlay(prev as RunState, play.value, id, o.kill, then?.type === "shoot");
@@ -620,7 +645,7 @@ function thenOf(call: RunEvent): Then | null {
   const to = num(call, "to") ?? -1, corner = (str(call, "corner") ?? "five_hole") as Extract<Then, { type: "shoot" }>["corner"];
   switch (str(call, "then")) {
     case "pass": return { type: "pass", to };
-    case "one_timer": return { type: "one_timer", to, corner };
+    case "one_timer": case "give_and_go": return { type: str(call, "then") === "one_timer" ? "one_timer" : "give_and_go", to, corner };
     case "shoot": return { type: "shoot", option: (str(call, "option") ?? "wrist") as Extract<Then, { type: "shoot" }>["option"], corner };
     default: return null;
   }

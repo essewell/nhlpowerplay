@@ -229,8 +229,12 @@ export function callWords(call: Call, ctx: CallContext): string {
       const lead = call.lines[0], end = lead?.path[lead.path.length - 1];
       const name = lead === undefined ? null : lastNameOf(ctx, lead.id);
       const move = end === undefined || name === null ? t("pause.tab.skate") : t("call.move", { name, place: place(nearestSpot({ x: end[0], y: end[1] })) });
-      const all = call.lines.length > 1 ? t("call.move.more", { move, n: call.lines.length - 1 }) : move;
       const { then } = call;
+      if (then?.type === "give_and_go") {
+        const to = lastNameOf(ctx, then.to);
+        if (name !== null && to !== null && end !== undefined) return t("call.giveAndGo", { name, to, place: place(nearestSpot({ x: end[0], y: end[1] })) });
+      }
+      const all = call.lines.length > 1 ? t("call.move.more", { move, n: call.lines.length - 1 }) : move;
       if (then === undefined) return all;
       const to = then.type === "shoot" ? null : lastNameOf(ctx, then.to);
       return t("call.move.then", { move: all, then: to === null ? t("call.then.shoot") : t(then.type === "pass" ? "call.then.pass" : "call.then.oneTimer", { name: to }) });

@@ -118,6 +118,8 @@ export interface MoveLine { id: number; path: readonly Pt[] }
 export type Then =
   | { type: "pass"; to: number }
   | { type: "one_timer"; to: number; corner: Corner }
+  /** The other way round: he gives it to `to` first, skates his line without it and gets it straight back for a one-timer. */
+  | { type: "give_and_go"; to: number; corner: Corner }
   | { type: "shoot"; option: ShotOption; corner: Corner };
 
 export type Call =
@@ -147,6 +149,9 @@ export type Call =
  *   shooterId  on draw:block, draw:shot, save, miss and PP goals
  *   spot     on draw:pass of a set play: the spot the receiver shoots from
  *   skaterId, held   on draw:skate: the man with the puck; held = he stood still while the others moved
+ *   give     on draw:pass: the first half of a give-and-go; everybody skates his line while it travels
+ *   back     on draw:pass: the second half
+ *   door     on draw:pass: to a man at the back door
  *   rim      on draw:pass: it goes round the boards (x, y: where it is loose when he does not get it)
  */
 export interface RunEvent {
@@ -224,5 +229,5 @@ export interface CallOption {
  *   applyCall(state, input, call, callIndex): Result<RunState>   resolves the call, then auto-plays to the next pause
  *   autoPlay(state, input, policy, maxCalls): Result<RunState>   policy: (options, state) => Call
  *   replay(input, calls): Result<RunState>
- *   drawnOptions(state, input, lines): Result<{ play, keep, then }>   a drawn play and what he can do at the end of it
+ *   drawnOptions(state, input, lines): Result<{ play, give, keep, then }>   a drawn play and what he can do at the end of it
  */
