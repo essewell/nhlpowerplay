@@ -359,7 +359,7 @@ exclamation marks except the goal call. No middle-dot strings, no arrows, no tra
 | how.percentile.body | We run simulated benches through the same pauses you faced and rank yours among them. Your calls do most of it. A goal for you moves you up some, and one against moves you down. |
 | how.numbers.title | Where the numbers come from |
 | how.numbers.real | From NHL play-by-play: shooting, goaltending and faceoffs. |
-| how.numbers.estimate | Our estimates: passing, skating, how the goalie moves and what the kill does. Public data doesn't record those, so we never call them stats. |
+| how.numbers.estimate | Our estimates: passing, skating, how the goalie moves and what the kill does. Public data doesn't record those, so we never call them stats. We also tilt the odds your way: pucks go in more often here than they do in the NHL. |
 | how.modes.title | Daily and Endless |
 | how.modes.daily | The Daily is one power play a day, the same one for everybody, one try. A new one drops at midnight Pacific. |
 | how.modes.endless | Endless is real power plays back to back, and it keeps your power-play percentage. |

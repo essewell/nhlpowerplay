@@ -1,6 +1,8 @@
 /** The boards over fuzzed SYNTHETIC runs: what is offered is legal, priced, named and somewhere you can tap. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { GRADE_MAX_LOSS_PTS, POINTS_PER_GOAL } from "@powerplay/engine/constants.ts";
+import { evaluatePause } from "@powerplay/engine/grader.ts";
 import { applyCall } from "@powerplay/engine/sim.ts";
 import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { RunSnapshot } from "../contracts.ts";
@@ -10,7 +12,7 @@ import { stationFor } from "../stage/choreo.ts";
 import { layoutOf } from "../stage/layout.ts";
 import { cameraFor } from "../stage/stations.ts";
 import { pauses } from "../testing/pauses.ts";
-import { benchRead, boardFor, chance, FRESH_SETUP, freshSetup, lastShot, modeCounts, MODES4, spreadTags, type Board, type Box, type Setup } from "./choices.ts";
+import { benchRead, boardFor, chance, FRESH_SETUP, freshSetup, goodLook, lastShot, modeCounts, MODES4, spreadTags, type Board, type Box, type Setup } from "./choices.ts";
 import { choiceAt, placeTags, TAG } from "./ice-tags.ts";
 
 /** The rink on a phone, a big phone, a phone held sideways and a desktop. */
@@ -211,4 +213,30 @@ test("choiceAt: a tap on a call's own spot is that call; a man counts from his s
 
 test("chance: whole numbers from ten percent up, one decimal below so different shots read differently", () => {
   assert.deepEqual([0, 0.001, 0.0424, 0.0994, 0.0995, 0.1, 0.456, 0.999, 1].map(chance), ["0.0%", "0.1%", "4.2%", "9.9%", "10%", "10%", "46%", "100%", "100%"]);
+});
+test("the bench says shoot when the grader would: a newcomer can trust it", () => {
+  const MOST = 0.8;
+  let said = 0, right = 0, waited = 0, missed = 0;
+  for (const { snap } of ALL) {
+    if (snap.state.phase.kind !== "decision" || lastShot(snap)) continue;
+    const ev = evaluatePause(snap.state, snap.input);
+    assert.ok(ev.ok);
+    const top = (shots: boolean): number => Math.max(...ev.value.options.filter((o) => (o.call.type === "shoot") === shots).map((o) => o.value));
+    const lost = (top(false) - top(true)) * POINTS_PER_GOAL;
+    if (goodLook(snap)) { said++; if (lost <= GRADE_MAX_LOSS_PTS.CLOSE) right++; } else { waited++; if (lost < -GRADE_MAX_LOSS_PTS.CLOSE) missed++; }
+  }
+  assert.ok(said > 5 && waited > 5, `${said} said, ${waited} waited`);
+  assert.ok(right / said >= MOST, `right ${right} of ${said}`);
+  assert.ok(missed / waited <= 1 - MOST, `missed ${missed} of ${waited}`);
+});
+test("goodLook edge: nothing on the board, no shot, and shots the clock cuts off are no look", () => {
+  const s = one("decision"), shot = s.options.find((o) => o.call.type === "shoot"), pass = s.options.find((o) => o.call.type === "pass");
+  assert.ok(shot !== undefined && pass !== undefined);
+  const at = (...options: RunSnapshot["options"]): boolean => goodLook({ ...s, options });
+  assert.equal(at(), false);
+  assert.equal(at(pass), false);
+  assert.equal(at({ ...shot, cutByClock: true }), false);
+  assert.equal(at(shot), true);
+  assert.equal(at({ ...shot, p: 0.1 }, { ...pass, p: 0.5, breakdown: { nextShot: 0.2 } }), true, "a tie is a shot");
+  assert.equal(at({ ...shot, p: 0.1 }, { ...pass, p: 0.5, breakdown: { nextShot: 0.21 } }), false);
 });

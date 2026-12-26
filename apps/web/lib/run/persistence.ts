@@ -30,7 +30,7 @@ export const STORAGE_KEYS = {
   drawn: "powerplay.v1.drawn",
 } as const;
 
-export const RUN_VERSION = 5;
+export const RUN_VERSION = 6;
 
 export interface StoredRun {
   v: typeof RUN_VERSION;

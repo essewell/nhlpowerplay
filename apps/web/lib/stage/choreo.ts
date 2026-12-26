@@ -496,7 +496,7 @@ export function choreograph(prev: Pause, next: StageState, events: readonly RunE
           const p = at(e) ?? { x: 70, y: 0 };
           d.cam(Math.max(0, t - 60), 160, { at: "bench" });
           const k = num(e, "pkIndex") ?? d.nearestKill(p, t);
-          d.killer(k, Math.max(0, t - 160), t + 90, { x: p.x, y: p.y, lean: 0.35, z: 0 });
+          d.killer(k, Math.max(0, t - 220), t + 90, { x: p.x, y: p.y, lean: 0.35, z: 0 });
           const ms = Math.max(120, flight(p) * 0.8);
           d.puckTo(t, t + ms, { ...p, z: 1.4 });
           t += ms;

@@ -4,7 +4,7 @@ import { t } from "../lib/copy.ts";
 import { fillCopy } from "../lib/play/strings.ts";
 import {
   byDock, calls, COLD_MS, cutOff, dock, isPlaying, landed, longNames, mode, nextTurn, overflow, resultsKey, resumeFrom, rink, RUN_TIMEOUT_MS,
-  runAtRim, runBeforeGoal, savedRun, skipKey, slowTable, startDaily, startKey, toDecision, tour,
+  runAtRim, runBeforeGoal, runBeforeLook, savedRun, skipKey, slowTable, startDaily, startKey, toDecision, tour,
 } from "./bench.ts";
 
 /** A slowed play lasts far longer than these, so one that ends sooner was skipped. */
@@ -77,6 +77,19 @@ test("Skip, a tap on the ice, Space, Enter and Escape each end the play", async 
     await expect.poll(() => isPlaying(page), { timeout: SKIPPED_MS, message: `${name} ends the play` }).toBe(false);
     expect((await savedRun(page, "daily"))?.calls, `${name} skips and does not call`).toHaveLength(n + 1);
   }
+});
+
+test("somebody who has never played is told when to shoot, not how to draw", async ({ page }) => {
+  const saved = await runBeforeLook();
+  await resumeFrom(page, saved);
+  await page.goto("/play/endless");
+  expect(await nextTurn(page)).toBe("call");
+  await byDock(page, saved.calls.length);
+  await landed(page, "endless", saved.calls.length + 1);
+  expect(await nextTurn(page)).toBe("call");
+  await expect(mode(page, "pass")).toHaveAttribute("aria-pressed", "true");
+  await expect(dock(page).getByText(fillCopy("bench.read.shoot")).or(dock(page).getByText(fillCopy("bench.read.rebound")))).toBeVisible();
+  await expect(dock(page).getByText(fillCopy("bench.coach"))).toHaveCount(0);
 });
 
 test("a goal: the word, the scorer, the replay, the result; then Endless deals another power play", async ({ page }) => {

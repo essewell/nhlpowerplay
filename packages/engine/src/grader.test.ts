@@ -63,7 +63,7 @@ test("evaluatePause: every fixture, kill and phase gives finite values within wh
     walk(input, seed, (s) => {
       for (const o of val(evaluatePause(s, input)).options) {
         n++;
-        assert.ok(Number.isFinite(o.value) && o.value > -1 && o.value < 3, `${name}/${kill} ${JSON.stringify(o)}`);
+        assert.ok(Number.isFinite(o.value) && o.value > -1 && o.value < 4, `${name}/${kill} ${JSON.stringify(o)}`);
       }
     });
   }

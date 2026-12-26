@@ -30,7 +30,11 @@ as charming and true, where fake-realistic skating would read as cheap.
 4. **Every number is the engine's.** Modeled numbers are labelled as estimates.
 5. **Good call, bad bounce.** The grade lands before the result and never changes because of it.
 6. **Good build-up shows.** Three lamps say how far the kill has come apart, a pass says what shot it opens, and a shot says
-   why it is good or bad. All of it is the engine's own reasoning, in words.
+   why it is good or bad. All of it is the engine's own reasoning, in words. The bench says "Shoot" only when the shot
+   beats everything else on the board, so somebody who doesn't know hockey can trust it.
+7. **A fighting chance.** The game is easier than the NHL on purpose (Emmett's decision, 2026-12-26): somebody who doesn't know
+   hockey and taps what looks sensible scores on about one power play in three, and good calls about twice that. A Daily's
+   luck depends on the calls as well as the day, so no day is one nobody can win. How it works says the odds are tilted.
 
 ## Paint (apps/web/lib/stage/paint.ts is the source; globals.css mirrors it)
 The rink's own paint: ice white, blue-line cobalt, red-line red, kickplate yellow. Page ground is cobalt `room #122C86`,

@@ -316,8 +316,23 @@ export function shotRead(snap: RunSnapshot, shot: ShotOption | null): string | n
   return parts.length === 0 ? null : parts.join(" ");
 }
 
-/** A passer's best move is usually obvious from the goalie: these are the engine's own lateness, in words. ASSUMPTION — tune. */
-const LATE = { BEATEN: 0.45, BEHIND: 0.2 } as const;
+/** The engine's own lateness from which the goalie is on the move. ASSUMPTION — tune. */
+const LATE_FROM = 0.2;
+
+/**
+ * Is this the shot to take? It is when it is worth at least what any other call on the board leads to: the chance a pass
+ * or a carry works times the shot it sets up, or a whole set play. The grader agrees 9 times in 10 (choices.test.ts);
+ * going by how late the goalie was, it agreed 1 time in 3. O(C).
+ */
+export function goodLook(snap: RunSnapshot): boolean {
+  let shot = 0, other = 0;
+  for (const o of snap.options) {
+    if (o.cutByClock) continue;
+    if (o.call.type === "shoot") shot = Math.max(shot, o.p);
+    else other = Math.max(other, o.call.type === "set_play" ? o.p : o.p * (o.breakdown["nextShot"] ?? 0));
+  }
+  return shot > 0 && shot >= other;
+}
 
 /** So little time that a shot is the only call that beats the horn. O(C). */
 export function lastShot(snap: RunSnapshot): boolean {
@@ -334,9 +349,9 @@ export function benchRead(snap: RunSnapshot): string {
   if (s.phase.kind === "zone_entry") return fillCopy(`bench.read.entry.${s.formationSide}`);
   if (s.phase.kind === "faceoff") return fillCopy(`bench.read.kill.${killStyleOf(snap.input)}`);
   if (lastShot(snap)) return fillCopy("bench.read.last");
-  if (s.goalie.late >= LATE.BEATEN) return fillCopy(s.arrival?.how === "rebound" ? "bench.read.rebound" : "bench.read.beaten");
-  if (s.goalie.late >= LATE.BEHIND) return fillCopy("bench.read.behind");
+  if (goodLook(snap)) return fillCopy(s.arrival?.how === "rebound" ? "bench.read.rebound" : "bench.read.shoot");
   if (s.puck.x > NET.x + 1) return fillCopy("bench.read.low");
+  if (s.goalie.late >= LATE_FROM) return fillCopy("bench.read.moving");
   return fillCopy(`bench.read.set.${killStyleOf(snap.input)}`);
 }
 

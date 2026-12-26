@@ -54,7 +54,7 @@ test("benchPercentile: sharp runs land high, middling ones in the middle, random
     + `random ${mean(random.all).toFixed(0)}; a goal is worth ${(mean(mid.goal) - mean(mid.noGoal)).toFixed(0)} in the middle`);
   assert.ok(mean(sharp.goal) >= 95 && mean(sharp.noGoal) >= 80);
   assert.ok(Math.abs(mean(mid.all) - 50) <= 15);
-  assert.ok(mean(random.all) < 10);
+  assert.ok(mean(random.all) < 15);
   const worth = mean(mid.goal) - mean(mid.noGoal);
   assert.ok(worth >= 10 && worth <= 25, `a goal is worth ${worth} points`);
 });
