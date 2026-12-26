@@ -40,7 +40,7 @@ export const PLAY_COPY = {
   "bench.read.last": "Time for one more shot, and nothing else.",
   "bench.read.shoot": "This is the look you want. Shoot.",
   "bench.read.rebound": "Loose in front and the goalie is down. Shoot.",
-  "bench.read.moving": "The goalie is moving. Keep it going for a better shot.",
+  "bench.read.moving": "The goalie is moving. One more pass could open him up.",
   "bench.read.set.box": "The box gives you the outside, so make it move.",
   "bench.read.set.diamond": "The diamond takes the point, so look low.",
   "bench.read.set.press": "They're pressing. Move it quickly.",
