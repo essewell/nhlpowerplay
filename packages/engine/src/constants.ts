@@ -193,7 +193,7 @@ export const MAX_ACTIVE_PENALTIES_PER_SIDE = BASE_SKATERS - MIN_SKATERS;
  * play is a low shot-pass that only has to reach a stick). The low feed needs a carrier behind the goal line.
  * ASSUMPTION — tune. */
 export const SET_PLAYS = {
-  point_one_timer: { label: "Point one-timer", toSpot: "point_middle", option: "one_timer", corner: "bottom_right", feedLogit: 0.8 },
+  point_one_timer: { label: "Point one-timer", toSpot: "point_middle", option: "one_timer", corner: "top_right", feedLogit: 1.6 },
   cross_seam_one_timer: { label: "Cross-seam one-timer", toSpot: "circle_top_right", option: "one_timer", corner: "top_right", feedLogit: 0.3 },
   bumper_one_timer: { label: "Bumper one-timer", toSpot: "bumper_slot", option: "one_timer", corner: "top_right", feedLogit: 0 },
   net_front_tip: { label: "Net-front tip", toSpot: "net_front", option: "tip", corner: "bottom_left", feedLogit: 0.9 },

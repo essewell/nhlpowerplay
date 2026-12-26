@@ -215,10 +215,10 @@ test("chance: whole numbers from ten percent up, one decimal below so different 
   assert.deepEqual([0, 0.001, 0.0424, 0.0994, 0.0995, 0.1, 0.456, 0.999, 1].map(chance), ["0.0%", "0.1%", "4.2%", "9.9%", "10%", "10%", "46%", "100%", "100%"]);
 });
 test("the bench says shoot when the grader would: a newcomer can trust it", () => {
-  const MOST = 0.8, EVERY = 4;
+  const MOST = 0.8;
   let said = 0, right = 0, waited = 0, missed = 0;
-  for (const [i, { snap }] of ALL.entries()) {
-    if (i % EVERY !== 0 || snap.state.phase.kind !== "decision" || lastShot(snap)) continue;
+  for (const { snap } of ALL) {
+    if (snap.state.phase.kind !== "decision" || lastShot(snap)) continue;
     const ev = evaluatePause(snap.state, snap.input);
     assert.ok(ev.ok);
     const top = (shots: boolean): number => Math.max(...ev.value.options.filter((o) => (o.call.type === "shoot") === shots).map((o) => o.value));

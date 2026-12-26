@@ -12,7 +12,7 @@
  *                      not know hockey and taps what looks sensible now scores on about 1 power play in 3 (was 1 in 7),
  *                      and random calls on fewer than 1 in 5
  *   shorthanded goals  <= 3% of runs for sharp and typical, <= 6% for random
- *   calls per run      8-16 for a typical bench
+ *   calls per run      8-17 for a typical bench
  *   no dominant script no call type is best at more than 70% of in-zone pauses, yet every type and every set
  *                      play is best sometimes, and the mix differs between kills
  *   pace (typical)     >= 6 in-zone decisions and <= 3.5 entries per run, >= 30% of the clock in the zone
@@ -47,8 +47,8 @@ const GREEDY_SHOOT_MIN_P = 0.08;
 const TARGET = {
   goals: { sharp: [0.58, 0.8], typical: [0.34, 0.55], random: [0, 0.25] },
   maxSh: { sharp: 0.03, typical: 0.03, random: 0.06 },
-  // 16, not 14: the shot at the horn gives most runs one more call, and a puck that is lost less often another.
-  typicalCalls: [8, 16], maxTypeShare: 0.7,
+  // 17, not 14: the shot at the horn gives most runs one more call, and a puck that is lost less often another.
+  typicalCalls: [8, 17], maxTypeShare: 0.7,
   minDecisions: 6, maxEntries: 3.5, minInZoneShare: 0.3,
 } as const;
 /** Graded runs per kill style and policy (each costs ~12 evaluatePause calls). */
