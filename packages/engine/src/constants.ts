@@ -39,7 +39,7 @@ export type SpotName = keyof typeof OZ_SPOTS;
 
 /** Pass completion: logit = B0 + DIST*d + LANE*laneThreat + PRESSURE*receiverThreat + SKILL*ln(playmakingMult). ASSUMPTION (fit on Big Data Cup). */
 export const PASS = {
-  B0: 2.8,
+  B0: 4,
   DIST_PER_FT: -0.035,
   LANE: -2.8,
   PRESSURE: -1.1,
@@ -282,7 +282,7 @@ export const PK = {
   SHIFT_K: 0.35,           // ASSUMPTION — tune: fraction of (puck - anchor) the whole shape slides toward the puck
   PRESSURE_GAP_FT: 6,      // ASSUMPTION — tune: the nearest defender sits this far from the puck, on the puck->net line
   FORMATION_4: "box",      // ASSUMPTION — tune: 4-man PK shape
-  CLEAR_P: 0.7,            // ASSUMPTION — tune (losing the puck has to cost: most possessions end in a clear): P(PK clears the zone | PK possession)
+  CLEAR_P: 0.55,           // ASSUMPTION — tune (losing the puck has to cost, but not every time: about half the possessions end in a clear): P(PK clears the zone | PK possession)
   SH_CHANCE_P: 0.015,      // ASSUMPTION — tune (balance target: SH goals <= 3% of runs, pacing.test.ts): P(PK gets a shorthanded chance | PK possession)
   SH_GOAL_P: 0.2,          // ASSUMPTION — tune: P(goal | shorthanded chance)
   EN_GOAL_P: 0.5,          // ASSUMPTION — tune: P(goal | PK shoots at an empty net)
@@ -331,10 +331,14 @@ export const TEMPO = {
   CREASE_HALF_FT: 3,  // half of the 6 ft goal mouth (NHL rulebook): how far across the goalie can stand
 } as const;
 
-/** Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. */
+/**
+ * Multiplier on P(goal | unblocked) from the state of the goalie. All ASSUMPTION — tune. SET and LATE are about half again
+ * what would match the NHL, on purpose: at real rates somebody new to the game scores on one power play in seven and
+ * gives up. The How it works page says so.
+ */
 export const QUALITY = {
-  SET: 0.75,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
-  LATE: 2.35,           // ASSUMPTION — tune: goalie fully late, one-timer
+  SET: 1.15,            // ASSUMPTION — tune: goalie set, no screen (base rates average set and late goalies)
+  LATE: 3,              // ASSUMPTION — tune: goalie fully late, one-timer
   CROWD: 0.62,          // ASSUMPTION — tune: quality lost per defender standing on the shooter
   CROWD_SIGMA_FT: 10,  // ASSUMPTION — tune: how close a defender must be to bother him
   CROWD_NET: 0.3,      // ASSUMPTION — tune: the net-front man always has about one defender on him
@@ -389,8 +393,8 @@ export const CLEAR_REENTRY_MIN_S = TIME.REGROUP_S + TIME.ENTRY_S + TIME.SETUP_S;
 
 /** Who recovers a contested puck. All ASSUMPTION — tune. */
 export const RECOVERY = {
-  PASS_INTERCEPT_P: 0.5, // ASSUMPTION — tune: P(PK picks off | failed pass) (else loose)
-  LOOSE_PP_P: 0.45,      // ASSUMPTION — tune: P(PP wins a loose puck)
+  PASS_INTERCEPT_P: 0.4, // ASSUMPTION — tune: P(PK picks off | failed pass) (else loose)
+  LOOSE_PP_P: 0.55,      // ASSUMPTION — tune: P(PP wins a loose puck)
   BLOCKED_PP_P: 0.3,     // ASSUMPTION — tune: P(PP recovers its own blocked shot)
   MISS_PP_P: 0.35,       // ASSUMPTION — tune: P(PP recovers its own missed shot (end-boards rim))
   SAVE_FREEZE_P: 0.5,    // ASSUMPTION — tune: P(goalie freezes a save -> faceoff)
@@ -453,17 +457,17 @@ export const OPENING_FACEOFF_LEFT_P = 0.5; // ASSUMPTION — tune: P(a run's ope
 
 export const POINTS_PER_GOAL = 100;
 /** Points lost against the best call, up to and including. Above COSTLY = "miss". ASSUMPTION — tune. */
-export const GRADE_MAX_LOSS_PTS = { BEST: 0.5, CLOSE: 2, COSTLY: 5 } as const;
+export const GRADE_MAX_LOSS_PTS = { BEST: 0.75, CLOSE: 3, COSTLY: 8 } as const;
 /**
  * Simulated benches. Each has one skill: a softmax temperature (goals) on the graded values, spread
  * log-uniformly from T_SHARP to T_LOOSE. ASSUMPTION — tune.
  */
 export const BENCH = {
   COUNT: 2000,
-  T_SHARP: 0.0015,
-  T_LOOSE: 0.096, // median 0.012
+  T_SHARP: 0.006,
+  T_LOOSE: 0.1, // median 0.024
   /** The final score counts as this many standard deviations of the benches' lost points per net goal. */
-  RESULT_SD: 0.7,
+  RESULT_SD: 0.6,
   /** A result counts for at most this many goals either way. */
   RESULT_CAP: 1,
   P_GOAL_MIN: 0.01, // ASSUMPTION — tune: a bench's own chance of a goal is its value left after its lost points, kept in this range

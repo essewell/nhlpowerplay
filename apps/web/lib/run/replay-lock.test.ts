@@ -18,7 +18,7 @@ const SEEDS = 12;
 const DIGITS = 12;
 const steady = (_key: string, v: unknown): unknown => (typeof v === "number" ? Number(v.toPrecision(DIGITS)) : v);
 /** `long`: the same with plays of several steps in them, which came later and changed no run without one. */
-const LOCK = { version: 5, fingerprint: 3473246358, long: 2228732931 };
+const LOCK = { version: 6, fingerprint: 1019231758, long: 1311059249 };
 
 function fingerprint(long: boolean): number {
   const ends: unknown[] = [];

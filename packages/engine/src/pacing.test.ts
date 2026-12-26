@@ -5,13 +5,15 @@
  * name, kill style and run index alone.
  *
  * DESIGN GOALS (targets we chose, not facts), full 2:00 minor (fiveOnFour), under each of the three kills:
- *   PP goals per run   sharp (always the grader's best call) 0.38-0.50; typical bench (softmax at the median
- *                      skill of bench.ts) 0.26-0.37; random legal calls <= 0.12. On the real export two safe passes and a
- *                      shot score about 20%, what an NHL power play does (17-22% a season since 2010-11,
- *                      hockey-reference.com/leagues/stats.html), so knowing what you are doing beats real life
+ *   PP goals per run   sharp (always the grader's best call) 0.58-0.80; typical bench (softmax at the median
+ *                      skill of bench.ts) 0.34-0.55; random legal calls <= 0.25. Easier than the NHL on purpose (17-22% a
+ *                      season since 2010-11, hockey-reference.com/leagues/stats.html). Until 2026-12-26 this aimed at real
+ *                      rates, and hockey players trying the game could not score at all. On the real export somebody who does
+ *                      not know hockey and taps what looks sensible now scores on about 1 power play in 3 (was 1 in 7),
+ *                      and random calls on fewer than 1 in 5
  *   shorthanded goals  <= 3% of runs for sharp and typical, <= 6% for random
- *   calls per run      8-14 for a typical bench
- *   no dominant script no call type is best at more than 65% of in-zone pauses, yet every type and every set
+ *   calls per run      8-16 for a typical bench
+ *   no dominant script no call type is best at more than 70% of in-zone pauses, yet every type and every set
  *                      play is best sometimes, and the mix differs between kills
  *   pace (typical)     >= 6 in-zone decisions and <= 3.5 entries per run, >= 30% of the clock in the zone
  * The pace goals replace ">= 60% in the zone, <= 2 entries" from before losing the puck cost anything: a
@@ -43,10 +45,10 @@ const GREEDY_SHOOT_MIN_P = 0.08;
 
 /** DESIGN GOALS, see the header. */
 const TARGET = {
-  goals: { sharp: [0.38, 0.5], typical: [0.26, 0.37], random: [0, 0.12] },
+  goals: { sharp: [0.58, 0.8], typical: [0.34, 0.55], random: [0, 0.25] },
   maxSh: { sharp: 0.03, typical: 0.03, random: 0.06 },
-  // 15, not 14: the shot at the horn gives most runs one more call.
-  typicalCalls: [8, 15], maxTypeShare: 0.65,
+  // 16, not 14: the shot at the horn gives most runs one more call, and a puck that is lost less often another.
+  typicalCalls: [8, 16], maxTypeShare: 0.7,
   minDecisions: 6, maxEntries: 3.5, minInZoneShare: 0.3,
 } as const;
 /** Graded runs per kill style and policy (each costs ~12 evaluatePause calls). */

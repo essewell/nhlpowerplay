@@ -1,7 +1,7 @@
 /**
  * How a run compares with other benches: simulated coaches face the SAME pauses, each with its own skill,
  * and lose points by picking worse options. Judging the calls rather than the scoreboard keeps luck small;
- * the final score still counts for a modest bonus (BENCH.RESULT_SD, worth roughly 15 to 20 percentile
+ * the final score still counts for a modest bonus (BENCH.RESULT_SD, worth roughly 10 to 15 percentile
  * points around the middle), because a goal should feel like something.
  *
  * Model (ASSUMPTION, not data about real benches): a bench picks option i with weight exp(value / T), T

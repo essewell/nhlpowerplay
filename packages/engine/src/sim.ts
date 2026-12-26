@@ -46,7 +46,7 @@ import {
 import {
   baseRate, dist, distanceBucket, validPos, type Corner, type Skater, type Vec2,
 } from "./likelihood.ts";
-import { prngNext } from "./modes.ts";
+import { fnv1a, prngNext } from "./modes.ts";
 import { rimRoute, throughNet } from "./path.ts";
 import { err, ok, type Result } from "./result.ts";
 import {
@@ -1225,9 +1225,19 @@ function resolvePlan(m: Sim, plan: Plan): Result<Action | null> {
   }
 }
 
-/** The player's call as a timed step, or its steps one after the other for as long as the passes get there. O(steps x timed). */
+/**
+ * The player's call as a timed step, or its steps one after the other for as long as the passes get there. The luck of a
+ * step depends on the seed AND the call: the same calls always end the same way, but on a Daily, where everybody has
+ * the same seed, a day when nobody can score whatever they try is no longer possible. O(steps x timed).
+ */
 function runCall(m: Sim, e: Evaluated): Result<Action | null> {
-  if (e.plan.kind !== "chain") return timed(m, e.option.durationS, e.option.call.type, () => resolvePlan(m, e.plan));
+  if (e.plan.kind !== "chain") {
+    const { call } = e.option;
+    // Doing it from where he stands is the plain pass or shot, however it was asked for.
+    const plain = call.type === "move" && call.lines.length === 0 && (call.then?.type === "pass" || call.then?.type === "shoot") ? call.then : call;
+    m.s.rng = fnv1a(`${m.s.rng}:${JSON.stringify(callDetail(plain))}`);
+    return timed(m, e.option.durationS, e.option.call.type, () => resolvePlan(m, e.plan));
+  }
   const { first, rest, to } = e.plan, r = runCall(m, first);
   if (!r.ok || r.value !== null || !arrived(m.s, to)) return r;
   log(m, "next", { p: rest.option.p, detail: callDetail(rest.option.call) });
