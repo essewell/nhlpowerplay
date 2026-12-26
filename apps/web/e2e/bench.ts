@@ -9,7 +9,7 @@ import type { Call, RunState } from "@powerplay/engine/sim-types.ts";
 import type { Mode, RunSnapshot } from "../lib/contracts.ts";
 import { t } from "../lib/copy.ts";
 import { V1_LOAD_OPTS } from "../lib/data.ts";
-import { boardFor, FRESH_SETUP, modeCounts, MODES4, type Mode4 } from "../lib/play/choices.ts";
+import { boardFor, FRESH_SETUP, goodLook, lastShot, modeCounts, MODES4, type Mode4 } from "../lib/play/choices.ts";
 import { fillCopy } from "../lib/play/strings.ts";
 import { RUN_VERSION, STORAGE_KEYS, type StoredRun } from "../lib/run/persistence.ts";
 import { makeView, project } from "../lib/stage/camera.ts";
@@ -256,6 +256,14 @@ async function runTo(stop: (snap: RunSnapshot, next: RunState) => boolean): Prom
 }
 /** One call short of a goal that ends it: make call number `calls.length`, and it goes in. */
 export const runBeforeGoal = (): Promise<StoredRun> => runTo((snap, next) => next.phase.kind === "ended" && next.score.pp > snap.state.score.pp);
+/** One call short of a pause where the bench says to shoot. */
+export const runBeforeLook = (): Promise<StoredRun> => runTo((snap, next) => {
+  if (next.phase.kind !== "decision") return false;
+  const legal = legalCalls(next, snap.input);
+  if (!legal.ok) throw new Error(legal.error);
+  const then = snapshotOf(snap.input, next, legal.value);
+  return goodLook(then) && !lastShot(then);
+});
 /** At a pause with a rim on offer. */
 export const runAtRim = (): Promise<StoredRun> => runTo((snap) => snap.options.some((o) => o.call.type === "pass" && o.call.rim === true));
 

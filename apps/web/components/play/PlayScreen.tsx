@@ -13,7 +13,7 @@ import type { Call } from "@powerplay/engine/sim-types.ts";
 import type { CallReview, Mode, RunSnapshot } from "../../lib/contracts.ts";
 import { hasCopy, spotName, t } from "../../lib/copy.ts";
 import { matchupLine, periodWords, situationHeadline } from "../../lib/home-logic.ts";
-import { benchRead, boardFor, drawRead, FRESH_SETUP, freshSetup, modeCounts, MODES4, pressureOf, shotRead, type Choice, type Setup } from "../../lib/play/choices.ts";
+import { benchRead, boardFor, drawRead, FRESH_SETUP, freshSetup, goodLook, modeCounts, MODES4, pressureOf, shotRead, type Choice, type Setup } from "../../lib/play/choices.ts";
 import { grabAt, withLine, type Grab } from "../../lib/play/draw.ts";
 import { lastCallIndex, narrate, type Narration } from "../../lib/play/narrate.ts";
 import { carrierOf, playerLabel } from "../../lib/play/options.ts";
@@ -318,7 +318,7 @@ function Bench({ mode, snapshot, controls }: { mode: Mode; snapshot: RunSnapshot
   useEffect(() => { player.current?.draw(walking ? null : drawn); }, [drawn, walking]);
 
   // Shown until something is on the ice: on this board every time, on the others until he has done it once.
-  const lesson = still && drawn === null && (skating || (novice && setup.mode === "pass")) ? lessonFor(table) : null;
+  const lesson = still && drawn === null && (skating || (novice && setup.mode === "pass" && !goodLook(shown))) ? lessonFor(table) : null;
   const lessonKey = JSON.stringify(lesson);
   useEffect(() => {
     player.current?.coach(lesson);
